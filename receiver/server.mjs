@@ -1,0 +1,74 @@
+// Local stand-in for a storage bucket. The extension PUTs each original here,
+// the same way it will later PUT to R2/S3/Azure. Files land in ../backup/.
+// Zero dependencies: node receiver/server.mjs [port]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'backup');
+const port = Number(process.argv[2] || 8787);
+fs.mkdirSync(root, { recursive: true });
+const indexFile = path.join(root, 'index.jsonl');
+const logFile = path.join(root, 'run.log');
+
+const stats = { started: Date.now(), files: 0, bytes: 0, errors: 0 };
+
+function cors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', '*');
+}
+
+function safe(name) {
+  return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 180) || 'unnamed';
+}
+
+http.createServer(async (req, res) => {
+  cors(res);
+  if (req.method === 'OPTIONS') return res.end();
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (req.method === 'PUT' && url.pathname === '/item') {
+      // ?key=<mediaKey>&name=<filename>&dir=<yyyy-mm>
+      const key = url.searchParams.get('key');
+      const dir = path.join(root, safe(url.searchParams.get('dir') || 'unknown'));
+      fs.mkdirSync(dir, { recursive: true });
+      // Prefix with a short media key so two IMG_0001.JPG never collide.
+      const file = path.join(dir, `${safe(key).slice(-10)}_${safe(url.searchParams.get('name') || key)}`);
+      const tmp = file + '.part';
+      await pipeline(req, fs.createWriteStream(tmp));
+      fs.renameSync(tmp, file);
+      const size = fs.statSync(file).size;
+      stats.files++; stats.bytes += size;
+      fs.appendFileSync(indexFile, JSON.stringify({ key, file: path.relative(root, file), size, at: new Date().toISOString(), meta: url.searchParams.get('meta') }) + '\n');
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ ok: true, size }));
+    }
+    if (req.method === 'GET' && url.pathname === '/have') {
+      // Keys already stored, so a rerun resumes instead of re-downloading.
+      const keys = fs.existsSync(indexFile)
+        ? fs.readFileSync(indexFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).key)
+        : [];
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify(keys));
+    }
+    if (req.method === 'POST' && url.pathname === '/log') {
+      let body = '';
+      for await (const c of req) body += c;
+      fs.appendFileSync(logFile, `${new Date().toISOString()} ${body}\n`);
+      if (body.includes('"error"')) stats.errors++;
+      return res.end('ok');
+    }
+    if (req.method === 'GET' && url.pathname === '/stats') {
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ ...stats, mb: +(stats.bytes / 1e6).toFixed(1) }));
+    }
+    res.statusCode = 404; res.end('not found');
+  } catch (e) {
+    stats.errors++;
+    fs.appendFileSync(logFile, `${new Date().toISOString()} receiver error ${e.stack}\n`);
+    res.statusCode = 500; res.end(String(e));
+  }
+}).listen(port, '127.0.0.1', () => console.log(`receiver on http://127.0.0.1:${port} -> ${root}`));

@@ -1,0 +1,4 @@
+backup/
+edge-profile/
+node_modules/
+*.log
