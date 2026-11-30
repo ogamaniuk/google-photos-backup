@@ -46,24 +46,28 @@ function render() {
   const pct = c.total ? (c.done / c.total) * 100 : 0;
 
   document.body.classList.toggle('running', p === 'running' || p === 'scanning');
-  $('phase').textContent = p === 'scanning' && engine.scanFound ? `Scanning library · ${nf.format(engine.scanFound)} found` : PHASE_LABEL[p];
+  $('phase').textContent = PHASE_LABEL[p];
   $('phase').dataset.phase = p;
   $('note').textContent = engine.note || '';
 
+  const sp = p === 'scanning' ? engine.scanProgress() : null;
+  if (sp) {
+    renderScan(sp);
+  } else {
   $('pct').textContent = c.total ? `${pct < 10 && pct > 0 ? pct.toFixed(1) : Math.floor(pct)}%` : '0%';
   $('pctSub').textContent = c.total
-    ? `${nf.format(c.done)} of ${nf.format(c.total)} items backed up`
+    ? `${nf.format(c.done)} of ${nf.format(c.total)} items`
     : (p === 'scanning' ? 'reading your library…' : 'nothing scanned yet');
   $('bar').style.width = `${pct}%`;
   $('barWrap').setAttribute('aria-valuenow', pct.toFixed(1));
   $('bytesLine').textContent = c.total
-    ? `${fmtBytes(c.bytes)} saved of about ${fmtBytes(eta.totalBytes)}${c.skipped ? ` · ${nf.format(c.skipped)} videos skipped by settings` : ''}`
+    ? `${fmtBytes(c.bytes)} of ~${fmtBytes(eta.totalBytes)}${c.skipped ? ` · ${nf.format(c.skipped)} videos skipped` : ''}`
     : ' ';
 
   // speed
   if (r) {
     $('speed').textContent = `${(r.bytesPerSec / 1e6).toFixed(1)} MB/s`;
-    $('speedSub').textContent = `${(r.itemsPerSec * 60).toFixed(0)} items a minute`;
+    $('speedSub').textContent = `${(r.itemsPerSec * 60).toFixed(0)} items/min`;
   } else {
     $('speed').textContent = '–';
     $('speedSub').textContent = p === 'running' ? 'measuring…' : 'not running';
@@ -74,8 +78,8 @@ function render() {
   else if (eta.secs != null && c.pending) {
     $('eta').textContent = fmtDuration(eta.secs);
     $('etaSub').textContent = p === 'running'
-      ? `finishes around ${fmtClock(Date.now() + eta.secs * 1000)}${eta.basis === 'cap' ? ' (hourly limit)' : ''}`
-      : (eta.basis === 'cap' ? 'set by the hourly limit' : 'at the average speed so far');
+      ? `done ~${fmtClock(Date.now() + eta.secs * 1000)}${eta.basis === 'cap' ? ' (hourly limit)' : ''}`
+      : (eta.basis === 'cap' ? 'hourly limit' : 'at average speed');
   } else {
     $('eta').textContent = '–';
     $('etaSub').textContent = p === 'running' ? 'measuring…' : ' ';
@@ -83,15 +87,18 @@ function render() {
 
   const active = engine.activeMs();
   $('elapsed').textContent = active ? fmtDuration(active / 1000) : '–';
-  $('elapsedSub').textContent = engine.meta.scannedAt ? `library scanned ${fmtClock(engine.meta.scannedAt)}` : ' ';
+  $('elapsedSub').textContent = engine.meta.scannedAt ? `scanned ${fmtClock(engine.meta.scannedAt)}` : ' ';
+  }
   $('failed').textContent = nf.format(c.failed);
+  $('failedSub').textContent = c.retrying ? `${nf.format(c.retrying)} waiting to retry` : 'after 3 tries';
+  $('failedSub').style.color = c.retrying ? 'var(--warn)' : '';
   $('failed').style.color = c.failed ? 'var(--err)' : '';
 
   for (const k of ['photos', 'videos']) {
     const kc = c[k];
     $(`${k}Num`).textContent = kc.total ? `${nf.format(kc.done)} / ${nf.format(kc.total)}` : (k === 'videos' && !engine.settings.includeVideos ? 'skipped' : '–');
     $(`${k}Bar`).style.width = kc.total ? `${(kc.done / kc.total) * 100}%` : '0';
-    $(`${k}Sub`).textContent = kc.done ? `${fmtBytes(kc.bytes)} · average ${fmtBytes(kc.bytes / kc.done)}` : ' ';
+    $(`${k}Sub`).textContent = kc.done ? `${fmtBytes(kc.bytes)} · avg ${fmtBytes(kc.bytes / kc.done)}` : ' ';
   }
 
   // buttons
@@ -108,11 +115,47 @@ function render() {
   $('btnRetry').disabled = busy;
   $('btnReset').disabled = busy;
 
-  // session pill
-  const pill = $('session');
-  if (demo) { pill.className = 'pill demo'; pill.textContent = 'Demo data, nothing is downloaded'; }
+  renderAccount();
+  const shownPct = sp ? sp.pct || 0 : pct;
+  document.title = busy ? `${sp ? 'Scanning ' : ''}${Math.floor(shownPct)}% · Photos Backup` : 'Photos Backup';
+}
 
-  document.title = busy ? `${Math.floor(pct)}% · Photos Backup` : 'Photos Backup';
+// While scanning, the main card shows the scan itself: found vs. estimated
+// total, listing speed, and time left for the scan.
+function renderScan(sp) {
+  const est = sp.total != null;
+  $('phase').textContent = sp.stage === 'estimating' ? 'Estimating library size' : sp.stage === 'connecting' ? 'Connecting' : 'Scanning library';
+  $('pct').textContent = est ? `${sp.pct < 10 ? sp.pct.toFixed(1) : Math.floor(sp.pct)}%` : '…';
+  $('pctSub').textContent = sp.stage === 'listing'
+    ? `${nf.format(sp.found)} of ~${est ? nf.format(Math.round(sp.total / 100) * 100) : '?'} items found`
+    : 'finding the oldest photo and sampling the library…';
+  $('bar').style.width = `${est ? sp.pct : 0}%`;
+  $('barWrap').setAttribute('aria-valuenow', (sp.pct || 0).toFixed(1));
+  $('bytesLine').textContent = sp.oldestSeen ? `back to ${new Date(sp.oldestSeen).toLocaleDateString(undefined, { year: 'numeric', month: 'short' })}` : ' ';
+  $('speed').textContent = sp.rate ? `${nf.format(Math.round(sp.rate))}/s` : '–';
+  $('speedSub').textContent = sp.rate ? 'items listed per second' : 'measuring…';
+  $('eta').textContent = sp.etaSecs != null ? fmtDuration(sp.etaSecs) : '–';
+  $('etaSub').textContent = sp.etaSecs != null ? `scan done ~${fmtClock(Date.now() + sp.etaSecs * 1000)}` : 'measuring…';
+  $('elapsed').textContent = fmtDuration(sp.elapsed);
+  $('elapsedSub').textContent = 'scanning';
+}
+
+let sessionState = null; // {account, mode} | {error}
+function renderAccount() {
+  const pill = $('session');
+  if (demo) { pill.className = 'pill demo'; pill.textContent = 'demo@example.com · demo data'; return; }
+  const owner = engine.meta.account;
+  if (sessionState?.error) {
+    pill.className = 'pill err'; pill.textContent = 'Not signed in'; pill.title = sessionState.error;
+  } else if (sessionState?.account && owner && owner !== sessionState.account) {
+    pill.className = 'pill err'; pill.textContent = `${sessionState.account} (backup is for ${owner})`;
+    pill.title = 'Signed in to Google Photos with a different account than this backup belongs to.';
+  } else if (sessionState) {
+    pill.className = 'pill ok'; pill.textContent = sessionState.account || 'Signed in';
+    pill.title = `Session via ${sessionState.mode}`;
+  } else if (owner) {
+    pill.className = 'pill'; pill.textContent = owner;
+  }
 }
 
 function renderSettings() {
@@ -120,9 +163,9 @@ function renderSettings() {
   const preset = Object.entries(PRESETS).find(([, v]) => v.parallel === s.parallel && v.delayMs === s.delayMs && v.maxPerHour === s.maxPerHour)?.[0] || 'custom';
   for (const b of document.querySelectorAll('#presets button')) b.setAttribute('aria-checked', String(b.dataset.preset === preset));
   $('presetHint').textContent = {
-    gentle: 'One at a time with pauses, max 1,500 an hour. Slowest, least likely to look unusual to Google.',
-    normal: '3 at a time. Measured at about 9 MB/s on a home connection.',
-    fast: '6 at a time, no pauses. Use for short bursts.',
+    gentle: '1 at a time, 1.5 s pauses, max 1,500/h. Least unusual-looking to Google.',
+    normal: '3 at a time. About 9 MB/s on a home connection.',
+    fast: '6 at a time, no pauses. For short bursts.',
     custom: 'Your own mix of the settings below.',
   }[preset];
   $('parallel').value = s.parallel; $('parallelOut').textContent = s.parallel;
@@ -191,7 +234,7 @@ render();
 
 if (!demo) {
   source.session().then(
-    (s) => { $('session').className = 'pill ok'; $('session').textContent = `Signed in to Google Photos (${s.mode})`; },
-    (e) => { $('session').className = 'pill err'; $('session').textContent = 'Not signed in'; $('session').title = e.message; },
+    (s) => { sessionState = { account: s.account, mode: s.mode }; renderAccount(); },
+    (e) => { sessionState = { error: e.message }; renderAccount(); },
   );
 }

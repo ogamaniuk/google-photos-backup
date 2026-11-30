@@ -95,7 +95,7 @@ export class Engine extends EventTarget {
   wanted(it) { return this.settings.includeVideos || !it.video; }
 
   counts() {
-    const c = { total: 0, done: 0, failed: 0, pending: 0, skipped: 0, bytes: 0,
+    const c = { total: 0, done: 0, failed: 0, pending: 0, retrying: 0, skipped: 0, bytes: 0,
       photos: { total: 0, done: 0, bytes: 0 }, videos: { total: 0, done: 0, bytes: 0 },
       pendingPhotos: 0, pendingVideos: 0 };
     for (const it of this.items.values()) {
@@ -104,7 +104,7 @@ export class Engine extends EventTarget {
       c.total++; kind.total++;
       if (it.status === 'done') { c.done++; kind.done++; kind.bytes += it.bytes || 0; c.bytes += it.bytes || 0; }
       else if (it.status === 'failed') c.failed++;
-      else { c.pending++; if (it.video) c.pendingVideos++; else c.pendingPhotos++; }
+      else { c.pending++; if (it.attempts) c.retrying++; if (it.video) c.pendingVideos++; else c.pendingPhotos++; }
     }
     return c;
   }
@@ -145,21 +145,71 @@ export class Engine extends EventTarget {
 
   // ---------- scanning ----------
 
+  // The backup belongs to one Google account. Refuse to mix libraries.
+  checkAccount(session) {
+    this.account = session.account || null;
+    if (this.meta.account && this.account && this.meta.account !== this.account) {
+      this.note = `This backup belongs to ${this.meta.account}, but Google Photos is signed in as ${this.account}. Switch accounts in Google Photos, or use "Forget all progress" to start over for this account.`;
+      this.addLog(`Wrong account: signed in as ${this.account}, backup belongs to ${this.meta.account}.`, 'error');
+      this.emit();
+      return false;
+    }
+    if (this.account && !this.meta.account) this.meta.account = this.account;
+    return true;
+  }
+
+  // Scan progress. Google gives no item count, so the total is an estimate:
+  // items found so far + the source's estimate of items older than the oldest
+  // one seen (it self-corrects as the scan goes). Falls back to the last scan's count.
+  scanProgress() {
+    const s = this.scanInfo;
+    if (!s) return null;
+    const secs = (Date.now() - s.listStartedAt) / 1000;
+    let total = null;
+    if (s.est && s.oldestSeen != null) total = s.found + s.est.olderThan(s.oldestSeen);
+    else if (s.est) total = s.est.total;
+    else if (this.meta.libraryCount) total = this.meta.libraryCount;
+    if (total != null) total = Math.max(total, s.found);
+    const rate = s.found && secs > 1 ? s.found / secs : null;
+    return {
+      stage: s.stage, found: s.found, total, rate,
+      pct: total ? Math.min(99.9, (s.found / total) * 100) : null,
+      etaSecs: total && rate ? (total - s.found) / rate : null,
+      oldestSeen: s.oldestSeen, elapsed: (Date.now() - s.startedAt) / 1000,
+    };
+  }
+
   async scan() {
     if (this.phase === 'running' || this.phase === 'scanning') return;
     this.phase = 'scanning'; this.note = ''; this.stopScan = false;
+    this.scanInfo = { stage: 'connecting', found: 0, startedAt: Date.now(), listStartedAt: Date.now(), est: null, oldestSeen: null };
     await this.saveMeta();
     this.emit();
     const before = this.items.size;
     let found = 0;
     try {
       const session = await this.src.session();
-      this.addLog(this.src.demo ? 'Using demo data.' : `Signed in to Google Photos (${session.mode}).`);
+      if (!this.checkAccount(session)) { this.phase = 'paused'; return false; }
+      this.addLog(this.src.demo ? 'Using demo data.' : `Signed in to Google Photos as ${session.account || 'unknown account'}.`);
+      if (this.src.estimate) {
+        this.scanInfo.stage = 'estimating';
+        this.emit();
+        try {
+          const est = await this.src.estimate();
+          this.scanInfo.est = est;
+          this.addLog(`Library is about ${Math.round(est.total).toLocaleString()} items, oldest from ${fmtDate(est.oldest)}.`);
+        } catch (e) {
+          this.addLog(`Couldn't estimate the library size (${e.message}); progress shows once a scan has finished.`);
+        }
+      }
+      this.scanInfo.stage = 'listing';
+      this.scanInfo.listStartedAt = Date.now();
       this.addLog('Scanning library…');
       for await (const page of this.src.scan()) {
         const fresh = [];
         for (const it of page) {
           found++;
+          if (it.taken && (this.scanInfo.oldestSeen == null || it.taken < this.scanInfo.oldestSeen)) this.scanInfo.oldestSeen = it.taken;
           if (!this.items.has(it.key)) {
             const rec = { ...it, status: 'pending', attempts: 0 };
             this.items.set(it.key, rec);
@@ -169,13 +219,17 @@ export class Engine extends EventTarget {
           }
         }
         if (fresh.length) await store.putItems(fresh);
-        this.scanFound = found;
+        this.scanInfo.found = found;
         this.emit();
         if (this.stopScan) break;
       }
       const added = this.items.size - before;
-      await this.saveMeta({ scanComplete: !this.stopScan, scannedAt: Date.now() });
-      this.addLog(`Scan finished: ${found.toLocaleString()} items in the library, ${added.toLocaleString()} new.`);
+      const secs = ((Date.now() - this.scanInfo.startedAt) / 1000).toFixed(0);
+      const patch = { scanComplete: !this.stopScan, scannedAt: Date.now() };
+      if (!this.stopScan) patch.libraryCount = found;
+      await this.saveMeta(patch);
+      if (this.stopScan) this.addLog(`Scan stopped after ${found.toLocaleString()} items.`);
+      else this.addLog(`Scan finished in ${secs} s: ${found.toLocaleString()} items, ${added.toLocaleString()} new.`);
       this.phase = 'paused';
       return !this.stopScan;
     } catch (e) {
@@ -184,7 +238,7 @@ export class Engine extends EventTarget {
       this.addLog(`Scan failed: ${e.message}`, 'error');
       return false;
     } finally {
-      this.scanFound = null;
+      this.scanInfo = null;
       await this.saveMeta();
       this.emit();
     }
@@ -199,9 +253,13 @@ export class Engine extends EventTarget {
 
   async resume() {
     if (this.phase === 'running' || this.phase === 'scanning') return;
-    try { await this.src.session(); } catch (e) {
+    try {
+      const session = await this.src.session();
+      if (!this.checkAccount(session)) return;
+    } catch (e) {
       this.note = e.message; this.addLog(e.message, 'error'); this.emit(); return;
     }
+    this.failStreak = 0; this.runOk = 0;
     this.queue = [...this.items.values()]
       .filter((it) => it.status === 'pending' && this.wanted(it))
       .sort((a, b) => (b.taken || 0) - (a.taken || 0)); // newest first
@@ -304,6 +362,7 @@ export class Engine extends EventTarget {
       it.doneAt = Date.now();
       delete it.error;
       this.recent.push({ t: Date.now(), bytes: it.bytes });
+      this.failStreak = 0; this.runOk++;
     } catch (e) {
       if (ctl.signal.aborted) {
         it.status = 'pending'; // paused mid-copy: will be redone
@@ -312,8 +371,13 @@ export class Engine extends EventTarget {
         it.error = e.message;
         it.status = it.attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
         if (it.status === 'pending') this.queue.push(it);
+        this.failStreak = (this.failStreak || 0) + 1;
         this.addLog(`${it.video ? 'Video' : 'Photo'} from ${fmtDate(it.taken)} ${it.status === 'failed' ? 'failed' : 'will retry'}: ${e.message}`, 'error');
         if (e.session) await this.pause('Google session ended. Open photos.google.com, sign in, then Resume.');
+        // Don't grind through 50k items when every copy fails: stop and say why.
+        else if (this.phase === 'running' && (this.failStreak >= 25 || (this.failStreak >= 5 && !this.runOk))) {
+          await this.pause(`Paused: the last ${this.failStreak} items all failed ("${e.message}"). Fix the cause, then Resume.`);
+        }
       }
     } finally {
       this.inFlight.delete(it.key);
@@ -355,7 +419,7 @@ export class Engine extends EventTarget {
   async reset() {
     await this.pause();
     await store.clearAll();
-    this.items.clear(); this.meta = {}; this.log = []; this.recent = [];
+    this.items.clear(); this.meta = {}; this.log = []; this.recent = []; this.account = null;
     this.phase = 'idle'; this.note = '';
     this.emit(); this.emit('log');
   }

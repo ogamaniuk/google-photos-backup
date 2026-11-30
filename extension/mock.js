@@ -24,12 +24,21 @@ function makeLibrary() {
 
 export const source = {
   demo: true,
-  async session() { return { mode: 'demo data' }; },
+  async session() { return { mode: 'demo data', account: 'demo@example.com' }; },
+  // Same shape as the real estimate, deliberately 12% high so the live
+  // self-correction during the scan is visible.
+  async estimate() {
+    await new Promise((r) => setTimeout(r, 1200));
+    library ??= makeLibrary();
+    const oldest = library.at(-1).taken, newest = library[0].taken;
+    const per = (N * 1.12) / (newest - oldest);
+    return { oldest, total: N * 1.12, olderThan: (ts) => Math.max(0, (ts - oldest) * per) };
+  },
   async *scan() {
     library ??= makeLibrary();
-    for (let i = 0; i < library.length; i += 500) {
-      await new Promise((r) => setTimeout(r, 350));
-      yield library.slice(i, i + 500);
+    for (let i = 0; i < library.length; i += 200) {
+      await new Promise((r) => setTimeout(r, 400));
+      yield library.slice(i, i + 200);
     }
   },
   async download(item, signal) {

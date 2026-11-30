@@ -10,108 +10,105 @@
 <header class="top">
   <div class="brand">
     <span class="logo" aria-hidden="true"></span>
-    <div>
+    <div class="brand-text">
       <h1>Photos Backup</h1>
-      <p class="sub">Google Photos → storage you own</p>
+      <span class="sub">Google Photos → storage you own</span>
     </div>
   </div>
-  <span id="session" class="pill">Checking session…</span>
+  <div class="account" id="accountBox">
+    <span class="account-label">Google account</span>
+    <span id="session" class="pill">Checking…</span>
+  </div>
 </header>
 
 <main class="grid">
-  <section class="card hero" aria-live="polite">
-    <div class="hero-head">
+  <section class="card main" aria-live="polite">
+    <div class="head">
       <span id="phase" class="phase">Loading…</span>
-      <span id="note" class="note"></span>
+      <div class="controls">
+        <button id="btnStart" class="btn primary">Start backup</button>
+        <button id="btnPause" class="btn">Pause</button>
+        <button id="btnResume" class="btn primary">Resume</button>
+        <button id="btnRescan" class="btn ghost">Rescan library</button>
+        <button id="btnRetry" class="btn ghost">Retry failed</button>
+      </div>
     </div>
+    <p id="note" class="note"></p>
+
     <div class="big">
       <span id="pct" class="pct">0%</span>
       <span id="pctSub" class="pct-sub">nothing scanned yet</span>
+      <span id="bytesLine" class="bytes"></span>
     </div>
-    <div class="bar" role="progressbar" aria-label="Items backed up" aria-valuemin="0" aria-valuemax="100" id="barWrap">
+    <div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" id="barWrap">
       <div id="bar" class="bar-fill"></div>
-      <div id="barActive" class="bar-active"></div>
     </div>
-    <div class="bytes" id="bytesLine">&nbsp;</div>
 
-    <div class="controls">
-      <button id="btnStart" class="btn primary">Start backup</button>
-      <button id="btnPause" class="btn">Pause</button>
-      <button id="btnResume" class="btn primary">Resume</button>
-      <button id="btnRescan" class="btn ghost">Rescan library</button>
-      <button id="btnRetry" class="btn ghost">Retry failed</button>
+    <div class="kinds">
+      <div class="kind">
+        <div class="kind-head"><span class="kname">Photos</span><span id="photosNum" class="num">–</span></div>
+        <div class="bar"><div id="photosBar" class="bar-fill"></div></div>
+        <span id="photosSub" class="hint"></span>
+      </div>
+      <div class="kind">
+        <div class="kind-head"><span class="kname">Videos</span><span id="videosNum" class="num">–</span></div>
+        <div class="bar"><div id="videosBar" class="bar-fill"></div></div>
+        <span id="videosSub" class="hint"></span>
+      </div>
     </div>
-  </section>
 
-  <section class="card stats">
-    <div class="stat"><span class="label">Speed</span><span id="speed" class="value">–</span><span id="speedSub" class="hint">&nbsp;</span></div>
-    <div class="stat"><span class="label">Time left</span><span id="eta" class="value">–</span><span id="etaSub" class="hint">&nbsp;</span></div>
-    <div class="stat"><span class="label">Running for</span><span id="elapsed" class="value">–</span><span id="elapsedSub" class="hint">&nbsp;</span></div>
-    <div class="stat"><span class="label">Failed</span><span id="failed" class="value">0</span><span id="failedSub" class="hint">after 3 tries each</span></div>
-  </section>
-
-  <section class="card kinds">
-    <h2>What's in the library</h2>
-    <div class="kind">
-      <div class="kind-head"><span>Photos</span><span id="photosNum" class="num">–</span></div>
-      <div class="bar thin"><div id="photosBar" class="bar-fill"></div></div>
-      <span id="photosSub" class="hint">&nbsp;</span>
-    </div>
-    <div class="kind">
-      <div class="kind-head"><span>Videos</span><span id="videosNum" class="num">–</span></div>
-      <div class="bar thin"><div id="videosBar" class="bar-fill"></div></div>
-      <span id="videosSub" class="hint">&nbsp;</span>
+    <div class="stats">
+      <div class="stat"><span class="label">Speed</span><span id="speed" class="value">–</span><span id="speedSub" class="hint"></span></div>
+      <div class="stat"><span class="label">Time left</span><span id="eta" class="value">–</span><span id="etaSub" class="hint"></span></div>
+      <div class="stat"><span class="label">Running for</span><span id="elapsed" class="value">–</span><span id="elapsedSub" class="hint"></span></div>
+      <div class="stat"><span class="label">Failed</span><span id="failed" class="value">0</span><span id="failedSub" class="hint">after 3 tries</span></div>
     </div>
   </section>
 
   <section class="card settings">
-    <h2>Settings</h2>
-    <p class="hint">Changes apply right away, even mid-run. Saved in this browser.</p>
+    <div class="card-head">
+      <h2>Settings</h2>
+      <span class="hint">apply right away · saved in this browser</span>
+    </div>
 
-    <fieldset class="field">
-      <legend>Speed</legend>
-      <div class="seg" role="radiogroup" id="presets">
-        <button type="button" data-preset="gentle" role="radio">Gentle</button>
-        <button type="button" data-preset="normal" role="radio">Normal</button>
-        <button type="button" data-preset="fast" role="radio">Fast</button>
-        <button type="button" data-preset="custom" role="radio">Custom</button>
-      </div>
-      <p class="hint" id="presetHint">&nbsp;</p>
-    </fieldset>
+    <div class="seg" role="radiogroup" id="presets" aria-label="Speed">
+      <button type="button" data-preset="gentle" role="radio">Gentle</button>
+      <button type="button" data-preset="normal" role="radio">Normal</button>
+      <button type="button" data-preset="fast" role="radio">Fast</button>
+      <button type="button" data-preset="custom" role="radio">Custom</button>
+    </div>
+    <p class="hint preset-hint" id="presetHint"></p>
 
     <label class="field">
-      <span class="row"><span>Parallel downloads</span><output id="parallelOut">3</output></span>
+      <span class="fname">Parallel downloads</span>
       <input id="parallel" type="range" min="1" max="8" step="1">
+      <output id="parallelOut">3</output>
     </label>
-
     <label class="field">
-      <span class="row"><span>Pause after each item</span><output id="delayOut">300 ms</output></span>
+      <span class="fname">Pause after each</span>
       <input id="delay" type="range" min="0" max="5000" step="100">
+      <output id="delayOut">300 ms</output>
     </label>
-
     <label class="field">
-      <span class="row"><span>Max items per hour</span><span class="hint">0 = no limit</span></span>
+      <span class="fname">Max items / hour</span>
       <input id="maxPerHour" type="number" min="0" step="100" inputmode="numeric">
+      <span class="hint">0 = none</span>
     </label>
-
-    <label class="field check">
-      <input id="includeVideos" type="checkbox">
-      <span>Include videos</span>
-    </label>
-
     <label class="field">
-      <span class="row"><span>Destination</span></span>
+      <span class="fname">Include videos</span>
+      <span class="check"><input id="includeVideos" type="checkbox"></span>
+    </label>
+    <label class="field stacked">
+      <span class="fname">Save to</span>
       <input id="destination" type="url" spellcheck="false">
       <span class="hint">Local receiver for now. R2 / S3 / Azure next.</span>
     </label>
 
-    <div class="danger">
-      <button id="btnReset" class="btn danger-btn">Forget all progress…</button>
-    </div>
+    <button id="btnReset" class="link-danger">Forget all progress…</button>
   </section>
 
   <section class="card activity">
-    <h2>Activity</h2>
+    <div class="card-head"><h2>Activity</h2></div>
     <ol id="log" class="log"></ol>
   </section>
 </main>

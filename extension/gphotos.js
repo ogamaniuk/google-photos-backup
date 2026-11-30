@@ -13,7 +13,8 @@ let reqid = Math.floor(Math.random() * 90000) + 10000;
 function pickTokens(html) {
   const pick = (k) => (html.match(new RegExp(`"${k}":"([^"]*)"`)) || [])[1];
   const at = pick('SNlM0e');
-  return at ? { at, fsid: pick('FdrFJe'), bl: pick('cfb2h') } : null;
+  // oPEP7c is the signed-in account's email in the page's WIZ_global_data.
+  return at ? { at, fsid: pick('FdrFJe'), bl: pick('cfb2h'), account: pick('oPEP7c') || null } : null;
 }
 
 // Fallback path: a content script inside an open photos.google.com tab makes
@@ -187,6 +188,64 @@ export async function downloadOriginal(item, signal) {
 
 export const source = {
   async session() { tokens = null; return getTokens(true); },
+
+  // Estimate the library size without listing it. Listing can start "before
+  // date T" and a probe older than the oldest item returns nothing in ~0.25 s:
+  // 1) bisect for the oldest item, 2) sample how dense the library is at 12
+  // points in time, 3) integrate. olderThan(ts) lets the scan refine it live.
+  async estimate() {
+    const now = Date.now();
+    const probe = async (T) => {
+      const d = await rpc('lcxiM', [null, Math.round(T), 500, null, 1, 3]);
+      const raw = [];
+      findItems(d?.[0] ?? d, raw);
+      const ts = raw.map((n) => n[2]).filter((x) => typeof x === 'number');
+      return { T, n: ts.length, min: ts.length ? Math.min(...ts) : null, complete: !(typeof d?.[1] === 'string' && d[1]) };
+    };
+    // 1) oldest item: find T where "items before T" is a non-empty, complete page
+    let lo = Date.UTC(1990, 0, 1), hi = now, oldest = null;
+    for (let i = 0; i < 24 && oldest == null; i++) {
+      const p = await probe((lo + hi) / 2);
+      if (!p.n) lo = p.T;
+      else if (p.complete) oldest = p.min;
+      else hi = p.T;
+      if (hi - lo < 86400_000) oldest = hi; // within a day is good enough
+    }
+    if (oldest == null) throw new Error('could not find the oldest item');
+    // 2) density samples (items per ms), measured just before each T
+    const K = 12, span = now - oldest;
+    const Ts = Array.from({ length: K }, (_, k) => oldest + (span * (k + 1)) / K);
+    const samples = [];
+    for (let i = 0; i < Ts.length; i += 4) {
+      const ps = await Promise.all(Ts.slice(i, i + 4).map(probe));
+      for (const p of ps) {
+        if (!p.n) continue;
+        if (p.complete) samples.push({ at: (oldest + p.T) / 2, d: p.n / Math.max(1, p.T - oldest) });
+        else samples.push({ at: (p.min + p.T) / 2, d: p.n / Math.max(3600_000, p.T - p.min) });
+      }
+    }
+    if (!samples.length) throw new Error('no density samples');
+    samples.sort((a, b) => a.at - b.at);
+    // 3) cumulative count from the oldest item, on a 500-step grid
+    const steps = 500, dt = span / steps, cum = [0];
+    const density = (t) => {
+      if (t <= samples[0].at) return samples[0].d;
+      for (let j = 1; j < samples.length; j++) {
+        if (t <= samples[j].at) {
+          const a = samples[j - 1], b = samples[j];
+          return a.d + ((b.d - a.d) * (t - a.at)) / (b.at - a.at);
+        }
+      }
+      return samples.at(-1).d;
+    };
+    for (let k = 1; k <= steps; k++) cum.push(cum[k - 1] + density(oldest + (k - 0.5) * dt) * dt);
+    const olderThan = (ts) => {
+      if (ts <= oldest) return 0;
+      const x = Math.min(steps, (ts - oldest) / dt), k = Math.floor(x);
+      return k >= steps ? cum[steps] : cum[k] + (cum[k + 1] - cum[k]) * (x - k);
+    };
+    return { oldest, total: cum[steps], olderThan };
+  },
   async *scan() {
     let page = null;
     const seen = new Set();
