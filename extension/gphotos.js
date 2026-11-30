@@ -155,9 +155,13 @@ export async function listPage(pageToken = null) {
 
 // ---------- originals ----------
 
-// "=d" returns the original photo, "=dv" the original video.
+// "=s0-d-I" returns the stored original photo byte-for-byte (checked against the
+// size Google records). "=d" is NOT the original: it is a re-encoded JPEG.
+// "=dv" is the video; it is cross-origin without CORS, so it only works from the
+// extension (host permissions), not from page context. Both need the session
+// cookies: without them Google answers with a sign-in page.
 export async function downloadOriginal(item) {
-  const url = item.url + (item.video ? '=dv' : '=d');
+  const url = item.url + (item.video ? '=dv' : '=s0-d-I');
   const res = await fetch(url, { credentials: 'include' });
   if (!res.ok) throw new Error(`download HTTP ${res.status} for ${item.key}`);
   const blob = await res.blob();

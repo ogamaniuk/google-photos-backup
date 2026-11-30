@@ -54,6 +54,34 @@ http.createServer(async (req, res) => {
       res.setHeader('content-type', 'application/json');
       return res.end(JSON.stringify(keys));
     }
+    if (req.method === 'POST' && url.pathname === '/pull') {
+      // The browser only hands over the item's download link; Node fetches the
+      // bytes itself, with no Google cookies. Body: {key, url, dir, meta}
+      let body = '';
+      for await (const c of req) body += c;
+      const job = JSON.parse(body);
+      const t0 = Date.now();
+      const r = await fetch(job.url, { redirect: 'follow' });
+      if (!r.ok) {
+        res.statusCode = 502;
+        return res.end(JSON.stringify({ ok: false, status: r.status, finalHost: new URL(r.url).host }));
+      }
+      const cd = r.headers.get('content-disposition') || '';
+      const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      const type = r.headers.get('content-type') || '';
+      const ext = (type.split('/')[1] || 'bin').split(';')[0].replace('jpeg', 'jpg').replace('quicktime', 'mov');
+      const name = m ? decodeURIComponent(m[1]) : `${job.key.slice(-12)}.${ext}`;
+      const dir = path.join(root, safe(job.dir || 'unknown'));
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `${safe(job.key).slice(-10)}_${safe(name)}`);
+      await pipeline(r.body, fs.createWriteStream(file + '.part'));
+      fs.renameSync(file + '.part', file);
+      const size = fs.statSync(file).size;
+      stats.files++; stats.bytes += size;
+      fs.appendFileSync(indexFile, JSON.stringify({ key: job.key, file: path.relative(root, file), size, at: new Date().toISOString(), meta: job.meta }) + '\n');
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify({ ok: true, size, type, ms: Date.now() - t0, finalHost: new URL(r.url).host }));
+    }
     if (req.method === 'PUT' && url.pathname === '/listing') {
       await pipeline(req, fs.createWriteStream(path.join(root, 'listing.json')));
       return res.end('ok');
