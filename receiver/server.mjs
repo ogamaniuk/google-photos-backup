@@ -54,6 +54,10 @@ http.createServer(async (req, res) => {
       res.setHeader('content-type', 'application/json');
       return res.end(JSON.stringify(keys));
     }
+    if (req.method === 'PUT' && url.pathname === '/listing') {
+      await pipeline(req, fs.createWriteStream(path.join(root, 'listing.json')));
+      return res.end('ok');
+    }
     if (req.method === 'POST' && url.pathname === '/log') {
       let body = '';
       for await (const c of req) body += c;
