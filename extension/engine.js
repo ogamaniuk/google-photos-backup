@@ -1,0 +1,390 @@
+// Backup engine: scan the library into the browser's memory, then copy items
+// with N parallel workers, pausable at any moment, with live speed and ETA.
+import * as store from './store.js';
+
+export const PRESETS = {
+  gentle: { parallel: 1, delayMs: 1500, maxPerHour: 1500 },
+  normal: { parallel: 3, delayMs: 300, maxPerHour: 0 },
+  fast: { parallel: 6, delayMs: 0, maxPerHour: 0 },
+};
+export const DEFAULT_SETTINGS = {
+  preset: 'normal', ...PRESETS.normal,
+  includeVideos: true,
+  destination: 'http://127.0.0.1:8787',
+};
+const MAX_ATTEMPTS = 3;
+const WINDOW_MS = 90_000; // rolling window for the live speed
+const GUESS = { photo: 2.5e6, video: 35e6 }; // average sizes until measured
+
+export class Engine extends EventTarget {
+  constructor(source, { settingsKey = 'settings' } = {}) {
+    super();
+    this.src = source;
+    this.settingsKey = settingsKey;
+    this.items = new Map();
+    this.phase = 'idle'; // idle | scanning | running | paused | done
+    this.note = '';
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.meta = {};
+    this.recent = []; // {t, bytes} completions inside WINDOW_MS
+    this.log = [];
+    this.inFlight = new Map(); // key -> AbortController
+    this.startTimes = []; // item start times, for the per-hour cap
+    this.runStartedAt = 0;
+    this.activeWorkers = 0;
+  }
+
+  // ---------- lifecycle ----------
+
+  async init() {
+    const saved = await settingsStorage.get(this.settingsKey);
+    if (saved) this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    this.meta = await store.getMeta();
+    this.log = this.meta.log || [];
+    for (const it of await store.allItems()) {
+      if (it.status === 'active') it.status = 'pending'; // was mid-copy when the page closed
+      this.items.set(it.key, it);
+    }
+    const wasBusy = this.meta.phase === 'running' || this.meta.phase === 'scanning';
+    if (!this.items.size) this.phase = 'idle';
+    else if (this.counts().pending === 0 && this.meta.scanComplete) this.phase = 'done';
+    else this.phase = 'paused';
+    if (wasBusy) {
+      this.note = 'Stopped when the page closed. Press Resume to continue.';
+      this.addLog('The page was closed during a run; progress up to then is kept.');
+      await this.saveMeta();
+    }
+    this.emit();
+  }
+
+  emit(kind = 'change') { this.dispatchEvent(new Event(kind)); }
+
+  addLog(text, level = 'info') {
+    this.log.unshift({ t: Date.now(), text, level });
+    if (this.log.length > 200) this.log.length = 200;
+    this.emit('log');
+  }
+
+  async saveMeta(patch = {}) {
+    Object.assign(this.meta, patch, { phase: this.phase, log: this.log.slice(0, 100) });
+    await store.setMeta(this.meta);
+  }
+
+  // While running, fold the running time into meta every 10 s, so a closed tab
+  // or a crash loses at most 10 s of the "running for" clock.
+  async checkpoint(force = false) {
+    if (this.phase !== 'running' || !this.runStartedAt) return;
+    const now = Date.now();
+    if (!force && now - (this.lastCheckpoint || 0) < 10_000) return;
+    this.lastCheckpoint = now;
+    this.meta.activeMs = (this.meta.activeMs || 0) + (now - this.runStartedAt);
+    this.runStartedAt = now;
+    await this.saveMeta();
+  }
+
+  async setSettings(patch) {
+    this.settings = { ...this.settings, ...patch };
+    if (patch.preset && PRESETS[patch.preset]) Object.assign(this.settings, PRESETS[patch.preset]);
+    await settingsStorage.set(this.settingsKey, this.settings);
+    if (this.phase === 'running') this.spawnWorkers(); // more parallel takes effect now
+    this.emit();
+  }
+
+  // ---------- numbers ----------
+
+  wanted(it) { return this.settings.includeVideos || !it.video; }
+
+  counts() {
+    const c = { total: 0, done: 0, failed: 0, pending: 0, skipped: 0, bytes: 0,
+      photos: { total: 0, done: 0, bytes: 0 }, videos: { total: 0, done: 0, bytes: 0 },
+      pendingPhotos: 0, pendingVideos: 0 };
+    for (const it of this.items.values()) {
+      const kind = it.video ? c.videos : c.photos;
+      if (!this.wanted(it)) { c.skipped++; continue; }
+      c.total++; kind.total++;
+      if (it.status === 'done') { c.done++; kind.done++; kind.bytes += it.bytes || 0; c.bytes += it.bytes || 0; }
+      else if (it.status === 'failed') c.failed++;
+      else { c.pending++; if (it.video) c.pendingVideos++; else c.pendingPhotos++; }
+    }
+    return c;
+  }
+
+  // Live speed from the last 90 s; falls back to the whole run so far.
+  rate() {
+    const now = Date.now();
+    this.recent = this.recent.filter((r) => now - r.t < WINDOW_MS);
+    if (this.phase !== 'running' || !this.recent.length) return null;
+    const since = Math.max(this.rateStartedAt || now, now - WINDOW_MS);
+    const secs = Math.max(5, (now - since) / 1000);
+    const bytes = this.recent.reduce((s, r) => s + r.bytes, 0);
+    return { bytesPerSec: bytes / secs, itemsPerSec: this.recent.length / secs };
+  }
+
+  // Remaining time = remaining bytes (measured average size per kind) over the
+  // live byte rate, or over the average rate of all runs so far when not
+  // running, and never faster than the per-hour cap allows.
+  // basis: 'live' | 'average' | 'cap' | null (nothing measured yet)
+  eta(c = this.counts(), r = this.rate()) {
+    const avg = (k) => (c[k].done ? c[k].bytes / c[k].done : GUESS[k === 'photos' ? 'photo' : 'video']);
+    const remainingBytes = c.pendingPhotos * avg('photos') + c.pendingVideos * avg('videos');
+    const remainingItems = c.pendingPhotos + c.pendingVideos;
+    let secs = null, basis = null;
+    const active = this.activeMs();
+    if (r && r.bytesPerSec > 0) { secs = remainingBytes / r.bytesPerSec; basis = 'live'; }
+    else if (c.bytes && active > 5000) { secs = remainingBytes / (c.bytes / (active / 1000)); basis = 'average'; }
+    if (this.settings.maxPerHour > 0 && remainingItems) {
+      const capSecs = (remainingItems / this.settings.maxPerHour) * 3600;
+      if (secs == null || capSecs > secs) { secs = capSecs; basis = 'cap'; }
+    }
+    return { secs, basis, remainingBytes, totalBytes: c.bytes + remainingBytes };
+  }
+
+  activeMs() {
+    return (this.meta.activeMs || 0) + (this.phase === 'running' && this.runStartedAt ? Date.now() - this.runStartedAt : 0);
+  }
+
+  // ---------- scanning ----------
+
+  async scan() {
+    if (this.phase === 'running' || this.phase === 'scanning') return;
+    this.phase = 'scanning'; this.note = ''; this.stopScan = false;
+    await this.saveMeta();
+    this.emit();
+    const before = this.items.size;
+    let found = 0;
+    try {
+      const session = await this.src.session();
+      this.addLog(this.src.demo ? 'Using demo data.' : `Signed in to Google Photos (${session.mode}).`);
+      this.addLog('Scanning library…');
+      for await (const page of this.src.scan()) {
+        const fresh = [];
+        for (const it of page) {
+          found++;
+          if (!this.items.has(it.key)) {
+            const rec = { ...it, status: 'pending', attempts: 0 };
+            this.items.set(it.key, rec);
+            fresh.push(rec);
+          } else {
+            this.items.get(it.key).url = it.url; // links can go stale; keep the newest
+          }
+        }
+        if (fresh.length) await store.putItems(fresh);
+        this.scanFound = found;
+        this.emit();
+        if (this.stopScan) break;
+      }
+      const added = this.items.size - before;
+      await this.saveMeta({ scanComplete: !this.stopScan, scannedAt: Date.now() });
+      this.addLog(`Scan finished: ${found.toLocaleString()} items in the library, ${added.toLocaleString()} new.`);
+      this.phase = 'paused';
+      return !this.stopScan;
+    } catch (e) {
+      this.phase = 'paused';
+      this.note = e.message;
+      this.addLog(`Scan failed: ${e.message}`, 'error');
+      return false;
+    } finally {
+      this.scanFound = null;
+      await this.saveMeta();
+      this.emit();
+    }
+  }
+
+  // ---------- running ----------
+
+  async start() {
+    if (!this.meta.scanComplete) { const ok = await this.scan(); if (!ok) return; }
+    await this.resume();
+  }
+
+  async resume() {
+    if (this.phase === 'running' || this.phase === 'scanning') return;
+    try { await this.src.session(); } catch (e) {
+      this.note = e.message; this.addLog(e.message, 'error'); this.emit(); return;
+    }
+    this.queue = [...this.items.values()]
+      .filter((it) => it.status === 'pending' && this.wanted(it))
+      .sort((a, b) => (b.taken || 0) - (a.taken || 0)); // newest first
+    if (!this.queue.length) { this.phase = 'done'; await this.saveMeta(); this.emit(); return; }
+    this.phase = 'running'; this.note = '';
+    // Rebuild the hourly-limit window from stored finish times, so reloading
+    // the page doesn't reset the limit.
+    const hourAgo = Date.now() - 3600_000;
+    this.startTimes = [...this.items.values()].filter((it) => it.doneAt > hourAgo).map((it) => it.doneAt).sort((a, b) => a - b);
+    this.runStartedAt = Date.now();
+    this.rateStartedAt = this.runStartedAt;
+    this.recent = [];
+    await this.saveMeta();
+    this.addLog(`Backing up ${this.queue.length.toLocaleString()} items, ${this.settings.parallel} at a time.`);
+    clearInterval(this.cpTimer);
+    this.cpTimer = setInterval(() => this.checkpoint(), 10_000); // also while waiting on the hourly limit
+    this.spawnWorkers();
+    this.emit();
+  }
+
+  async pause(note = '') {
+    if (this.phase === 'scanning') { this.stopScan = true; return; }
+    if (this.phase !== 'running') return;
+    this.phase = 'paused'; this.note = note;
+    for (const ctl of this.inFlight.values()) ctl.abort();
+    this.addLog(note || 'Paused.');
+    await this.closeRun();
+  }
+
+  async closeRun() {
+    clearInterval(this.cpTimer);
+    if (this.runStartedAt) this.meta.activeMs = (this.meta.activeMs || 0) + (Date.now() - this.runStartedAt);
+    this.runStartedAt = 0;
+    await this.saveMeta();
+    this.emit();
+  }
+
+  spawnWorkers() {
+    while (this.activeWorkers < this.settings.parallel) {
+      const id = this.activeWorkers++;
+      this.worker(id).finally(() => {
+        this.activeWorkers--;
+        if (this.activeWorkers === 0 && this.phase === 'running') this.finishRun();
+      });
+    }
+  }
+
+  async finishRun() {
+    const c = this.counts();
+    this.phase = c.pending ? 'paused' : 'done';
+    this.addLog(c.pending ? `Stopped with ${c.pending} items left.` : `All done: ${c.done.toLocaleString()} items backed up, ${c.failed} failed.`);
+    await this.closeRun();
+  }
+
+  async waitForHourlyCap() {
+    const cap = this.settings.maxPerHour;
+    if (!cap) return;
+    for (;;) {
+      const now = Date.now();
+      this.startTimes = this.startTimes.filter((t) => now - t < 3600_000);
+      if (this.startTimes.length < cap || this.phase !== 'running') return;
+      this.note = `Hourly limit reached (${cap}/h). Waiting…`;
+      this.emit();
+      await sleep(Math.min(15_000, 3600_000 - (now - this.startTimes[0]) + 50));
+    }
+  }
+
+  async worker(id) {
+    while (this.phase === 'running' && id < this.settings.parallel) {
+      await this.waitForHourlyCap();
+      if (this.phase !== 'running') return;
+      const it = this.queue.shift();
+      if (!it) return;
+      if (it.status !== 'pending' || !this.wanted(it)) continue;
+      this.startTimes.push(Date.now());
+      if (this.note.startsWith('Hourly')) this.note = '';
+      await this.copyOne(it);
+      if (this.settings.delayMs) await sleep(this.settings.delayMs);
+    }
+  }
+
+  async copyOne(it) {
+    const ctl = new AbortController();
+    this.inFlight.set(it.key, ctl);
+    it.status = 'active';
+    this.emit();
+    try {
+      let got;
+      try {
+        got = await this.src.download(it, ctl.signal);
+      } catch (e) {
+        if (!e.stale) throw e;
+        it.url = await this.src.freshUrl(it.key); // link expired: ask for a new one, once
+        got = await this.src.download(it, ctl.signal);
+      }
+      await this.upload(it, got, ctl.signal);
+      it.status = 'done';
+      it.bytes = got.size ?? got.blob.size;
+      it.type = got.type;
+      it.doneAt = Date.now();
+      delete it.error;
+      this.recent.push({ t: Date.now(), bytes: it.bytes });
+    } catch (e) {
+      if (ctl.signal.aborted) {
+        it.status = 'pending'; // paused mid-copy: will be redone
+      } else {
+        it.attempts = (it.attempts || 0) + 1;
+        it.error = e.message;
+        it.status = it.attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
+        if (it.status === 'pending') this.queue.push(it);
+        this.addLog(`${it.video ? 'Video' : 'Photo'} from ${fmtDate(it.taken)} ${it.status === 'failed' ? 'failed' : 'will retry'}: ${e.message}`, 'error');
+        if (e.session) await this.pause('Google session ended. Open photos.google.com, sign in, then Resume.');
+      }
+    } finally {
+      this.inFlight.delete(it.key);
+      await store.putItem(it);
+      await this.checkpoint();
+      this.emit();
+    }
+  }
+
+  async upload(it, got, signal) {
+    if (this.src.simulatedUpload) return this.src.simulatedUpload(it, got, signal);
+    const d = it.taken ? new Date(it.taken) : null;
+    const dir = d ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}` : 'unknown';
+    const qs = new URLSearchParams({
+      key: it.key, name: got.name, dir,
+      meta: JSON.stringify({ taken: it.taken, w: it.w, h: it.h, video: it.video, live: it.live, type: got.type }),
+    });
+    let r;
+    try {
+      r = await fetch(`${this.settings.destination.replace(/\/$/, '')}/item?${qs}`, { method: 'PUT', body: got.blob, signal });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      const err = new Error(`can't reach the destination ${this.settings.destination}`);
+      await this.pause('Destination unreachable. Start the receiver (node receiver/server.mjs), then Resume.');
+      throw err;
+    }
+    if (!r.ok) throw new Error(`destination answered HTTP ${r.status}`);
+  }
+
+  async retryFailed() {
+    const failed = [...this.items.values()].filter((it) => it.status === 'failed');
+    for (const it of failed) { it.status = 'pending'; it.attempts = 0; }
+    await store.putItems(failed);
+    this.addLog(`${failed.length} failed items queued again.`);
+    if (this.phase === 'done') this.phase = 'paused';
+    this.emit();
+  }
+
+  async reset() {
+    await this.pause();
+    await store.clearAll();
+    this.items.clear(); this.meta = {}; this.log = []; this.recent = [];
+    this.phase = 'idle'; this.note = '';
+    this.emit(); this.emit('log');
+  }
+}
+
+// chrome.storage when running as an extension, localStorage otherwise (preview).
+const settingsStorage = {
+  async get(k) {
+    if (globalThis.chrome?.storage?.local) return (await chrome.storage.local.get(k))[k];
+    try { return JSON.parse(localStorage.getItem(k)); } catch { return null; }
+  },
+  async set(k, v) {
+    if (globalThis.chrome?.storage?.local) return chrome.storage.local.set({ [k]: v });
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ }
+  },
+};
+
+// Sleep through a worker so background-tab timer throttling doesn't stretch
+// the pauses (see timer-worker.js). Falls back to setTimeout without workers.
+let timerWorker = null, timerSeq = 0;
+const timerWaits = new Map();
+try {
+  timerWorker = new Worker(new URL('./timer-worker.js', import.meta.url));
+  timerWorker.onmessage = (e) => { timerWaits.get(e.data)?.(); timerWaits.delete(e.data); };
+} catch { timerWorker = null; }
+export const sleep = (ms) => new Promise((r) => {
+  if (!timerWorker || ms <= 0) return ms > 0 ? setTimeout(r, ms) : r();
+  const id = ++timerSeq;
+  timerWaits.set(id, r);
+  timerWorker.postMessage({ id, ms });
+});
+export const fmtDate = (t) => (t ? new Date(t).toISOString().slice(0, 10) : 'unknown date');

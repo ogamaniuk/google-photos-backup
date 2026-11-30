@@ -42,6 +42,19 @@ if (cmd === 'targets') {
   if (r.result?.exceptionDetails) { console.error(JSON.stringify(r.result.exceptionDetails, null, 2)); process.exit(1); }
   const v = r.result?.result?.value;
   console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+} else if (cmd === 'shot') {
+  // node tools/cdp.mjs shot <url-substring> <out.png> [width] [height]
+  const [out, w, h] = process.argv.slice(4);
+  const t = (await targets()).find((t) => t.url.includes(a) && t.webSocketDebuggerUrl);
+  const s = session(t.webSocketDebuggerUrl);
+  await s.ready;
+  if (w) await s.send('Emulation.setDeviceMetricsOverride', { width: +w, height: +(h || 900), deviceScaleFactor: 1, mobile: +w < 600 });
+  await new Promise((r) => setTimeout(r, 600));
+  const r = await s.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+  if (w) await s.send('Emulation.clearDeviceMetricsOverride');
+  s.close();
+  fs.writeFileSync(out, Buffer.from(r.result.data, 'base64'));
+  console.log('saved', out);
 } else {
-  console.error('usage: targets | open <url> | eval <url-substring> <expr|@file>');
+  console.error('usage: targets | open <url> | eval <url-substring> <expr|@file> | shot <url-substring> <out.png> [w] [h]');
 }

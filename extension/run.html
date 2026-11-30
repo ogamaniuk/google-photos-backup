@@ -1,25 +1,121 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
-<title>Google Photos Backup</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font: 14px system-ui, sans-serif; margin: 24px; max-width: 820px; }
-  button { font: inherit; padding: 8px 14px; margin-right: 8px; cursor: pointer; }
-  input { font: inherit; width: 80px; }
-  pre { background: color-mix(in srgb, currentColor 7%, transparent); padding: 12px; white-space: pre-wrap; max-height: 55vh; overflow: auto; }
-  .row { margin: 14px 0; }
-  #status { font-weight: 600; }
-</style>
-<h1>Google Photos Backup (POC)</h1>
-<p>Copies originals from your signed-in Google Photos to the local receiver
-(<code>http://127.0.0.1:8787</code>), which writes them to <code>C:\instafill\google-backup\backup\</code>.</p>
-<div class="row">
-  <button id="list">1. List library</button>
-  <button id="sample">2. Back up sample</button>
-  <label>sample size <input id="n" type="number" value="200" min="1"></label>
-  <label>parallel <input id="par" type="number" value="3" min="1" max="8"></label>
-  <button id="stop">Stop</button>
-</div>
-<p>Status: <span id="status">idle</span></p>
-<pre id="out"></pre>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photos Backup</title>
+<link rel="stylesheet" href="run.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <h1>Photos Backup</h1>
+      <p class="sub">Google Photos → storage you own</p>
+    </div>
+  </div>
+  <span id="session" class="pill">Checking session…</span>
+</header>
+
+<main class="grid">
+  <section class="card hero" aria-live="polite">
+    <div class="hero-head">
+      <span id="phase" class="phase">Loading…</span>
+      <span id="note" class="note"></span>
+    </div>
+    <div class="big">
+      <span id="pct" class="pct">0%</span>
+      <span id="pctSub" class="pct-sub">nothing scanned yet</span>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Items backed up" aria-valuemin="0" aria-valuemax="100" id="barWrap">
+      <div id="bar" class="bar-fill"></div>
+      <div id="barActive" class="bar-active"></div>
+    </div>
+    <div class="bytes" id="bytesLine">&nbsp;</div>
+
+    <div class="controls">
+      <button id="btnStart" class="btn primary">Start backup</button>
+      <button id="btnPause" class="btn">Pause</button>
+      <button id="btnResume" class="btn primary">Resume</button>
+      <button id="btnRescan" class="btn ghost">Rescan library</button>
+      <button id="btnRetry" class="btn ghost">Retry failed</button>
+    </div>
+  </section>
+
+  <section class="card stats">
+    <div class="stat"><span class="label">Speed</span><span id="speed" class="value">–</span><span id="speedSub" class="hint">&nbsp;</span></div>
+    <div class="stat"><span class="label">Time left</span><span id="eta" class="value">–</span><span id="etaSub" class="hint">&nbsp;</span></div>
+    <div class="stat"><span class="label">Running for</span><span id="elapsed" class="value">–</span><span id="elapsedSub" class="hint">&nbsp;</span></div>
+    <div class="stat"><span class="label">Failed</span><span id="failed" class="value">0</span><span id="failedSub" class="hint">after 3 tries each</span></div>
+  </section>
+
+  <section class="card kinds">
+    <h2>What's in the library</h2>
+    <div class="kind">
+      <div class="kind-head"><span>Photos</span><span id="photosNum" class="num">–</span></div>
+      <div class="bar thin"><div id="photosBar" class="bar-fill"></div></div>
+      <span id="photosSub" class="hint">&nbsp;</span>
+    </div>
+    <div class="kind">
+      <div class="kind-head"><span>Videos</span><span id="videosNum" class="num">–</span></div>
+      <div class="bar thin"><div id="videosBar" class="bar-fill"></div></div>
+      <span id="videosSub" class="hint">&nbsp;</span>
+    </div>
+  </section>
+
+  <section class="card settings">
+    <h2>Settings</h2>
+    <p class="hint">Changes apply right away, even mid-run. Saved in this browser.</p>
+
+    <fieldset class="field">
+      <legend>Speed</legend>
+      <div class="seg" role="radiogroup" id="presets">
+        <button type="button" data-preset="gentle" role="radio">Gentle</button>
+        <button type="button" data-preset="normal" role="radio">Normal</button>
+        <button type="button" data-preset="fast" role="radio">Fast</button>
+        <button type="button" data-preset="custom" role="radio">Custom</button>
+      </div>
+      <p class="hint" id="presetHint">&nbsp;</p>
+    </fieldset>
+
+    <label class="field">
+      <span class="row"><span>Parallel downloads</span><output id="parallelOut">3</output></span>
+      <input id="parallel" type="range" min="1" max="8" step="1">
+    </label>
+
+    <label class="field">
+      <span class="row"><span>Pause after each item</span><output id="delayOut">300 ms</output></span>
+      <input id="delay" type="range" min="0" max="5000" step="100">
+    </label>
+
+    <label class="field">
+      <span class="row"><span>Max items per hour</span><span class="hint">0 = no limit</span></span>
+      <input id="maxPerHour" type="number" min="0" step="100" inputmode="numeric">
+    </label>
+
+    <label class="field check">
+      <input id="includeVideos" type="checkbox">
+      <span>Include videos</span>
+    </label>
+
+    <label class="field">
+      <span class="row"><span>Destination</span></span>
+      <input id="destination" type="url" spellcheck="false">
+      <span class="hint">Local receiver for now. R2 / S3 / Azure next.</span>
+    </label>
+
+    <div class="danger">
+      <button id="btnReset" class="btn danger-btn">Forget all progress…</button>
+    </div>
+  </section>
+
+  <section class="card activity">
+    <h2>Activity</h2>
+    <ol id="log" class="log"></ol>
+  </section>
+</main>
+
 <script type="module" src="run.js"></script>
+</body>
+</html>

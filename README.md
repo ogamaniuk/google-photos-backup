@@ -5,10 +5,30 @@ First piece: a browser extension that copies Google Photos originals using the
 user's own signed-in session, since the Photos Library API no longer lets apps
 read a whole library (March 2025).
 
+## Dashboard
+
+The toolbar icon opens `run.html` as a full tab (focuses it if already open):
+Start / Pause / Resume / Rescan / Retry failed, live speed (90 s window), time
+left with finish time, per-kind progress, activity log, and settings that apply
+mid-run (Gentle / Normal / Fast presets, parallel downloads, pause between
+items, max items per hour, include videos, destination).
+
+- Progress lives in the browser: IndexedDB holds every item and its status,
+  `chrome.storage` holds settings. Closing the tab or the browser loses at most
+  10 s of the timer; items mid-copy go back in the queue; Resume continues.
+- Time left = remaining bytes (measured average size per photo and per video)
+  ÷ live speed, or the average of earlier runs when paused, never sooner than
+  the hourly limit allows.
+- Pauses run on a Web Worker timer, so a background tab keeps full speed
+  (tested: about 320 items/min hidden, versus 65 to 78 with page timers).
+- `run.html?demo=1` runs the same dashboard on a fake 4,000-item library in
+  its own database; nothing is downloaded.
+
 ## Layout
 
-- `extension/` MV3 extension (Chrome / Edge). `run.html` is the runner page:
-  1. List library, 2. Back up sample. `gphotos.js` holds the internal-API client.
+- `extension/` MV3 extension (Chrome / Edge). `engine.js` scan/queue/workers/
+  speed/ETA, `store.js` IndexedDB, `gphotos.js` internal-API client and source,
+  `mock.js` demo source, `run.html/css/js` dashboard.
 - `receiver/server.mjs` local stand-in for a bucket: `PUT /item` writes a file
   to `backup/`, `GET /have` lists stored keys (resume), `POST /log` for events.
 - `tools/cdp.mjs` small DevTools-protocol driver used during development.

@@ -160,15 +160,55 @@ export async function listPage(pageToken = null) {
 // "=dv" is the video; it is cross-origin without CORS, so it only works from the
 // extension (host permissions), not from page context. Both need the session
 // cookies: without them Google answers with a sign-in page.
-export async function downloadOriginal(item) {
+export async function downloadOriginal(item, signal) {
   const url = item.url + (item.video ? '=dv' : '=s0-d-I');
-  const res = await fetch(url, { credentials: 'include' });
-  if (!res.ok) throw new Error(`download HTTP ${res.status} for ${item.key}`);
+  const res = await fetch(url, { credentials: 'include', signal });
+  if (!res.ok) {
+    const e = new Error(`download HTTP ${res.status}`);
+    e.stale = [403, 404, 410].includes(res.status);
+    throw e;
+  }
+  const type = res.headers.get('content-type') || '';
+  if (type.startsWith('text/html')) {
+    // Google answers a signed-out request with its sign-in page.
+    const e = new Error('Google returned a sign-in page instead of the file');
+    e.session = true;
+    throw e;
+  }
   const blob = await res.blob();
   const cd = res.headers.get('content-disposition') || '';
   const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
-  const type = res.headers.get('content-type') || blob.type || '';
   const extFromType = (type.split('/')[1] || 'bin').split(';')[0].replace('jpeg', 'jpg');
   const name = m ? decodeURIComponent(m[1]) : `${item.key.slice(-12)}.${extFromType}`;
   return { blob, name, type };
 }
+
+// ---------- source interface used by engine.js ----------
+
+export const source = {
+  async session() { tokens = null; return getTokens(true); },
+  async *scan() {
+    let page = null;
+    const seen = new Set();
+    do {
+      const r = await listPage(page);
+      const fresh = r.items.filter((i) => !seen.has(i.key));
+      fresh.forEach((i) => seen.add(i.key));
+      yield fresh;
+      if (!fresh.length) return;
+      page = r.next;
+      await new Promise((res) => setTimeout(res, 250)); // gentle on Google
+    } while (page);
+  },
+  async download(item, signal) {
+    const { blob, name, type } = await downloadOriginal(item, signal);
+    return { blob, name, type, size: blob.size };
+  },
+  // A fresh base URL for one item (stored links can expire during long runs).
+  async freshUrl(key) {
+    const info = await rpc('VrseUb', [key, null, null, null, null]);
+    const url = info?.[0]?.[1]?.[0];
+    if (typeof url !== 'string') throw new Error('could not refresh the download link');
+    return url;
+  },
+};

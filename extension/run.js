@@ -1,153 +1,197 @@
-import * as gp from './gphotos.js';
+import { Engine, PRESETS } from './engine.js';
+import * as store from './store.js';
 
-const RECEIVER = 'http://127.0.0.1:8787';
+// ?demo=1 runs against a fake library so the dashboard can be tried without Google.
+const demo = new URLSearchParams(location.search).has('demo');
 const $ = (id) => document.getElementById(id);
-globalThis.gp = gp; // for poking at it from DevTools
 
-let stopRequested = false;
-let library = null; // items from the last listing
+const { source } = demo ? await import('./mock.js') : await import('./gphotos.js');
+if (demo) store.useDatabase('gbackup-demo');
+const engine = new Engine(source, { settingsKey: demo ? 'settings-demo' : 'settings' });
+globalThis.engine = engine; // for DevTools
 
-const status = (s) => { $('status').textContent = s; };
-function out(line) {
-  $('out').textContent = `${new Date().toLocaleTimeString()}  ${line}\n` + $('out').textContent;
+// ---------- formatting ----------
+
+const nf = new Intl.NumberFormat();
+function fmtBytes(b) {
+  if (!b) return '0 MB';
+  if (b >= 1e12) return `${(b / 1e12).toFixed(2)} TB`;
+  if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB`;
+  return `${(b / 1e6).toFixed(b >= 1e8 ? 0 : 1)} MB`;
 }
-async function log(event, data = {}) {
-  try {
-    await fetch(`${RECEIVER}/log`, { method: 'POST', body: JSON.stringify({ event, ...data }) });
-  } catch { /* receiver down: page still shows it */ }
+function fmtDuration(secs) {
+  if (secs == null || !Number.isFinite(secs)) return '–';
+  secs = Math.max(0, Math.round(secs));
+  const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60;
+  if (d) return `${d} d ${h} h`;
+  if (h) return `${h} h ${m} m`;
+  if (m) return `${m} m ${String(s).padStart(2, '0')} s`;
+  return `${s} s`;
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const mb = (b) => (b / 1e6).toFixed(1);
+function fmtClock(ms) {
+  const d = new Date(ms), now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const opts = sameDay ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' };
+  return d.toLocaleString(undefined, opts);
+}
+const PHASE_LABEL = { idle: 'Ready', scanning: 'Scanning library', running: 'Backing up', paused: 'Paused', done: 'Complete' };
 
-async function guard(name, fn) {
-  stopRequested = false;
-  for (const b of document.querySelectorAll('button:not(#stop)')) b.disabled = true;
-  try { await fn(); } catch (e) {
-    status(`${name} failed`);
-    out(`ERROR ${e.message}`);
-    await log('error', { step: name, message: e.message, stack: e.stack });
-  } finally {
-    for (const b of document.querySelectorAll('button')) b.disabled = false;
+// ---------- render ----------
+
+function render() {
+  const c = engine.counts();
+  const r = engine.rate();
+  const eta = engine.eta(c, r);
+  const p = engine.phase;
+  const pct = c.total ? (c.done / c.total) * 100 : 0;
+
+  document.body.classList.toggle('running', p === 'running' || p === 'scanning');
+  $('phase').textContent = p === 'scanning' && engine.scanFound ? `Scanning library · ${nf.format(engine.scanFound)} found` : PHASE_LABEL[p];
+  $('phase').dataset.phase = p;
+  $('note').textContent = engine.note || '';
+
+  $('pct').textContent = c.total ? `${pct < 10 && pct > 0 ? pct.toFixed(1) : Math.floor(pct)}%` : '0%';
+  $('pctSub').textContent = c.total
+    ? `${nf.format(c.done)} of ${nf.format(c.total)} items backed up`
+    : (p === 'scanning' ? 'reading your library…' : 'nothing scanned yet');
+  $('bar').style.width = `${pct}%`;
+  $('barWrap').setAttribute('aria-valuenow', pct.toFixed(1));
+  $('bytesLine').textContent = c.total
+    ? `${fmtBytes(c.bytes)} saved of about ${fmtBytes(eta.totalBytes)}${c.skipped ? ` · ${nf.format(c.skipped)} videos skipped by settings` : ''}`
+    : ' ';
+
+  // speed
+  if (r) {
+    $('speed').textContent = `${(r.bytesPerSec / 1e6).toFixed(1)} MB/s`;
+    $('speedSub').textContent = `${(r.itemsPerSec * 60).toFixed(0)} items a minute`;
+  } else {
+    $('speed').textContent = '–';
+    $('speedSub').textContent = p === 'running' ? 'measuring…' : 'not running';
   }
-}
 
-// ---------- 1. list the whole library (metadata only) ----------
-
-async function listLibrary() {
-  try { await fetch(`${RECEIVER}/stats`); } catch {
-    throw new Error('Local receiver is not running at 127.0.0.1:8787 (node receiver/server.mjs).');
+  // ETA
+  if (p === 'done') { $('eta').textContent = 'Done'; $('etaSub').textContent = ' '; }
+  else if (eta.secs != null && c.pending) {
+    $('eta').textContent = fmtDuration(eta.secs);
+    $('etaSub').textContent = p === 'running'
+      ? `finishes around ${fmtClock(Date.now() + eta.secs * 1000)}${eta.basis === 'cap' ? ' (hourly limit)' : ''}`
+      : (eta.basis === 'cap' ? 'set by the hourly limit' : 'at the average speed so far');
+  } else {
+    $('eta').textContent = '–';
+    $('etaSub').textContent = p === 'running' ? 'measuring…' : ' ';
   }
-  const t = await gp.getTokens(true);
-  out(`signed in, session via ${t.mode}`);
-  await log('session', { mode: t.mode });
 
-  const t0 = performance.now();
-  const items = [];
-  const seen = new Set();
-  let page = null, pages = 0;
-  do {
-    const r = await gp.listPage(page);
-    pages++;
-    if (pages === 1) {
-      // Keep one raw page so the parser can be checked against the real shape.
-      await log('raw-first-page', { shape: r.shape, next: r.next, sample: JSON.stringify(r.data).slice(0, 20000) });
-    }
-    let fresh = 0;
-    for (const it of r.items) if (!seen.has(it.key)) { seen.add(it.key); items.push(it); fresh++; }
-    page = r.next;
-    status(`listing: ${items.length} items, ${pages} pages`);
-    if (pages % 10 === 0) out(`listed ${items.length} items (${pages} pages)`);
-    if (!fresh) break; // safety: a page with nothing new means we're looping
-    await sleep(250); // be gentle
-  } while (page && !stopRequested);
+  const active = engine.activeMs();
+  $('elapsed').textContent = active ? fmtDuration(active / 1000) : '–';
+  $('elapsedSub').textContent = engine.meta.scannedAt ? `library scanned ${fmtClock(engine.meta.scannedAt)}` : ' ';
+  $('failed').textContent = nf.format(c.failed);
+  $('failed').style.color = c.failed ? 'var(--err)' : '';
 
-  const secs = (performance.now() - t0) / 1000;
-  library = items;
-  const videos = items.filter((i) => i.video).length;
-  const live = items.filter((i) => i.live).length;
-  const oldest = items.reduce((m, i) => (i.taken && i.taken < m ? i.taken : m), Infinity);
-  const summary = {
-    items: items.length, videos, live, photos: items.length - videos, pages,
-    seconds: +secs.toFixed(1), itemsPerSec: +(items.length / secs).toFixed(0),
-    oldest: Number.isFinite(oldest) ? new Date(oldest).toISOString().slice(0, 10) : null,
-    complete: !page, stopped: stopRequested,
-  };
-  await fetch(`${RECEIVER}/listing`, { method: 'PUT', body: JSON.stringify(items) });
-  await log('listing-done', summary);
-  out(`LISTING ${JSON.stringify(summary)}`);
-  status(`listed ${items.length} items in ${secs.toFixed(1)} s`);
-}
-
-// ---------- 2. back up a sample of originals ----------
-
-async function backupSample() {
-  if (!library) await listLibrary();
-  const n = Math.max(1, Number($('n').value) || 200);
-  const par = Math.min(8, Math.max(1, Number($('par').value) || 3));
-  const have = new Set(await (await fetch(`${RECEIVER}/have`)).json());
-  const todo = library.filter((i) => !have.has(i.key)).slice(0, n);
-  out(`backing up ${todo.length} items (${have.size} already stored), ${par} in parallel`);
-
-  const t0 = performance.now();
-  const stats = { done: 0, failed: 0, bytes: 0, dlMs: 0, upMs: 0, photos: { n: 0, bytes: 0 }, videos: { n: 0, bytes: 0 }, types: {} };
-  let next = 0;
-
-  async function worker() {
-    while (next < todo.length && !stopRequested) {
-      const item = todo[next++];
-      try {
-        const a = performance.now();
-        const { blob, name, type } = await gp.downloadOriginal(item);
-        const b = performance.now();
-        const d = item.taken ? new Date(item.taken) : null;
-        const dir = d ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}` : 'unknown';
-        const qs = new URLSearchParams({ key: item.key, name, dir, meta: JSON.stringify({ taken: item.taken, w: item.w, h: item.h, video: item.video, live: item.live, type }) });
-        const up = await fetch(`${RECEIVER}/item?${qs}`, { method: 'PUT', body: blob });
-        if (!up.ok) throw new Error(`receiver HTTP ${up.status}`);
-        const c = performance.now();
-        stats.done++; stats.bytes += blob.size; stats.dlMs += b - a; stats.upMs += c - b;
-        const bucket = item.video ? stats.videos : stats.photos;
-        bucket.n++; bucket.bytes += blob.size;
-        stats.types[type] = (stats.types[type] || 0) + 1;
-      } catch (e) {
-        stats.failed++;
-        out(`ERROR ${item.key}: ${e.message}`);
-        await log('error', { step: 'item', key: item.key, video: item.video, message: e.message });
-      }
-      const secs = (performance.now() - t0) / 1000;
-      status(`${stats.done}/${todo.length} done, ${mb(stats.bytes)} MB, ${(stats.bytes / 1e6 / secs).toFixed(1)} MB/s, ${(stats.done / secs).toFixed(2)} items/s`);
-      if (stats.done && stats.done % 25 === 0) out(`progress ${stats.done}/${todo.length}, ${mb(stats.bytes)} MB`);
-    }
+  for (const k of ['photos', 'videos']) {
+    const kc = c[k];
+    $(`${k}Num`).textContent = kc.total ? `${nf.format(kc.done)} / ${nf.format(kc.total)}` : (k === 'videos' && !engine.settings.includeVideos ? 'skipped' : '–');
+    $(`${k}Bar`).style.width = kc.total ? `${(kc.done / kc.total) * 100}%` : '0';
+    $(`${k}Sub`).textContent = kc.done ? `${fmtBytes(kc.bytes)} · average ${fmtBytes(kc.bytes / kc.done)}` : ' ';
   }
-  await Promise.all(Array.from({ length: par }, worker));
 
-  const secs = (performance.now() - t0) / 1000;
-  const avgBytes = stats.done ? stats.bytes / stats.done : 0;
-  // Extrapolate to the whole library using this sample's mix and speed.
-  const total = library.length;
-  const report = {
-    sample: todo.length, done: stats.done, failed: stats.failed, parallel: par,
-    seconds: +secs.toFixed(1),
-    MB: +mb(stats.bytes),
-    MBps: +(stats.bytes / 1e6 / secs).toFixed(2),
-    itemsPerSec: +(stats.done / secs).toFixed(2),
-    avgItemMB: +(avgBytes / 1e6).toFixed(2),
-    photos: { n: stats.photos.n, avgMB: stats.photos.n ? +(stats.photos.bytes / stats.photos.n / 1e6).toFixed(2) : 0 },
-    videos: { n: stats.videos.n, avgMB: stats.videos.n ? +(stats.videos.bytes / stats.videos.n / 1e6).toFixed(2) : 0 },
-    downloadShare: +(stats.dlMs / (stats.dlMs + stats.upMs || 1)).toFixed(2),
-    types: stats.types,
-    library: total,
-    estLibraryGB: +((avgBytes * total) / 1e9).toFixed(1),
-    estLibraryHours: stats.done ? +((total / (stats.done / secs)) / 3600).toFixed(1) : null,
-    stopped: stopRequested,
-  };
-  await log('sample-done', report);
-  out(`REPORT ${JSON.stringify(report, null, 2)}`);
-  status(`done: ${stats.done} items, ${mb(stats.bytes)} MB in ${secs.toFixed(0)} s`);
+  // buttons
+  const busy = p === 'running' || p === 'scanning';
+  const started = engine.items.size > 0;
+  $('btnStart').hidden = started;
+  $('btnStart').disabled = busy;
+  $('btnPause').hidden = !busy;
+  $('btnPause').textContent = p === 'scanning' ? 'Stop scan' : 'Pause';
+  $('btnResume').hidden = !started || busy || p === 'done';
+  $('btnRescan').disabled = busy;
+  $('btnRetry').hidden = !c.failed;
+  $('btnRetry').textContent = `Retry failed (${nf.format(c.failed)})`;
+  $('btnRetry').disabled = busy;
+  $('btnReset').disabled = busy;
+
+  // session pill
+  const pill = $('session');
+  if (demo) { pill.className = 'pill demo'; pill.textContent = 'Demo data, nothing is downloaded'; }
+
+  document.title = busy ? `${Math.floor(pct)}% · Photos Backup` : 'Photos Backup';
 }
 
-$('list').onclick = () => guard('list', listLibrary);
-$('sample').onclick = () => guard('sample', backupSample);
-$('stop').onclick = () => { stopRequested = true; status('stopping after current items…'); };
-status('ready');
-log('runner-opened', { ua: navigator.userAgent });
+function renderSettings() {
+  const s = engine.settings;
+  const preset = Object.entries(PRESETS).find(([, v]) => v.parallel === s.parallel && v.delayMs === s.delayMs && v.maxPerHour === s.maxPerHour)?.[0] || 'custom';
+  for (const b of document.querySelectorAll('#presets button')) b.setAttribute('aria-checked', String(b.dataset.preset === preset));
+  $('presetHint').textContent = {
+    gentle: 'One at a time with pauses, max 1,500 an hour. Slowest, least likely to look unusual to Google.',
+    normal: '3 at a time. Measured at about 9 MB/s on a home connection.',
+    fast: '6 at a time, no pauses. Use for short bursts.',
+    custom: 'Your own mix of the settings below.',
+  }[preset];
+  $('parallel').value = s.parallel; $('parallelOut').textContent = s.parallel;
+  $('delay').value = s.delayMs; $('delayOut').textContent = s.delayMs >= 1000 ? `${(s.delayMs / 1000).toFixed(1)} s` : `${s.delayMs} ms`;
+  if (document.activeElement !== $('maxPerHour')) $('maxPerHour').value = s.maxPerHour;
+  $('includeVideos').checked = s.includeVideos;
+  if (document.activeElement !== $('destination')) $('destination').value = s.destination;
+  $('destination').disabled = demo;
+}
+
+function renderLog() {
+  const ol = $('log');
+  if (!engine.log.length) { ol.innerHTML = '<li class="empty">Nothing yet.</li>'; return; }
+  ol.replaceChildren(...engine.log.slice(0, 120).map((e) => {
+    const li = document.createElement('li');
+    li.className = e.level;
+    const t = document.createElement('time');
+    t.textContent = new Date(e.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    const s = document.createElement('span');
+    s.textContent = e.text;
+    li.append(t, s);
+    return li;
+  }));
+}
+
+// ---------- wiring ----------
+
+let frame = 0;
+// Animation frames don't fire in a background tab, but the tab title (which
+// shows the %) should keep updating, so render directly when hidden.
+const schedule = () => {
+  if (document.hidden) { render(); return; }
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; render(); });
+};
+engine.addEventListener('change', () => { schedule(); renderSettings(); });
+engine.addEventListener('log', renderLog);
+setInterval(schedule, 1000); // keeps speed, ETA and elapsed ticking
+
+$('btnStart').onclick = () => engine.start();
+$('btnPause').onclick = () => engine.pause();
+$('btnResume').onclick = () => engine.resume();
+$('btnRescan').onclick = () => engine.scan();
+$('btnRetry').onclick = () => engine.retryFailed();
+$('btnReset').onclick = () => {
+  if (confirm('Forget all progress? Files already saved stay where they are, but the next run starts from zero.')) engine.reset();
+};
+
+for (const b of document.querySelectorAll('#presets button')) {
+  b.onclick = () => { if (b.dataset.preset !== 'custom') engine.setSettings({ preset: b.dataset.preset }); };
+}
+$('parallel').oninput = (e) => engine.setSettings({ parallel: +e.target.value, preset: 'custom' });
+$('delay').oninput = (e) => engine.setSettings({ delayMs: +e.target.value, preset: 'custom' });
+$('maxPerHour').onchange = (e) => engine.setSettings({ maxPerHour: Math.max(0, +e.target.value || 0), preset: 'custom' });
+$('includeVideos').onchange = (e) => engine.setSettings({ includeVideos: e.target.checked });
+$('destination').onchange = (e) => engine.setSettings({ destination: e.target.value.trim() });
+
+// Leaving mid-run: warn, and the engine's saved state lets Resume pick it up.
+addEventListener('beforeunload', (e) => {
+  if (engine.phase === 'running' || engine.phase === 'scanning') { e.preventDefault(); e.returnValue = ''; }
+});
+
+await engine.init();
+renderSettings();
+renderLog();
+render();
+
+if (!demo) {
+  source.session().then(
+    (s) => { $('session').className = 'pill ok'; $('session').textContent = `Signed in to Google Photos (${s.mode})`; },
+    (e) => { $('session').className = 'pill err'; $('session').textContent = 'Not signed in'; $('session').title = e.message; },
+  );
+}
