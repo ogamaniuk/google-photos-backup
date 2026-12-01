@@ -1,6 +1,6 @@
 # Launch posts (drafts)
 
-Drafts for Show HN, X and Reddit. Before posting: check every number against
+Drafts for Show HN, Product Hunt, X and Reddit. Before posting: check every number against
 the README, check the links, and replace "coming soon" if the store listings
 are live. No fake quotes, no invented user counts, no claims about why Google
 does anything.
@@ -113,6 +113,107 @@ Not yet. Chrome and Edge only.
 **"Immich / PhotoPrism?"**
 The layout is `<folder>/<YYYY-MM>/<id>_<original name>`, so you can point
 them at a synced copy of the bucket or use the local-folder receiver.
+
+---
+
+## Product Hunt
+
+### Before launching
+
+1. **The release has to exist** (same blocker as Show HN): tag `v0.6.0` and
+   publish `dist/photos-backup-extension-0.6.0.zip` on GitHub Releases.
+2. **Better: wait for the Chrome Web Store listing.** Product Hunt visitors
+   are mostly not developers. "Developer mode, Load unpacked" loses most of
+   them. Launch HN first (developers, feedback), Product Hunt once the store
+   link works.
+3. **Upload the video to YouTube** (unlisted is fine). Product Hunt's gallery
+   takes a YouTube link, not a file. The file is
+   `dist/photos-backup-launch.mp4` (also in `C:\Users\alex\Videos`).
+4. Schedule the launch for 12:01 am US Pacific, Tuesday to Thursday. The
+   Product Hunt day runs midnight to midnight Pacific.
+5. Post the maker comment below as soon as it goes live, and answer every
+   comment that day.
+6. When you share it, ask people to look and leave feedback, never to upvote.
+   Product Hunt penalises launches that ask for votes.
+
+### Fields
+
+**Name** (31 characters):
+
+> Photos Backup for Google Photos
+
+**Tagline** (60 max). Pick one:
+
+> Back up all of Google Photos to your own S3, Azure or R2
+
+> Your whole Google Photos library, copied to storage you own
+
+**Description** (260 max; this is 243):
+
+> A free, open-source Chrome/Edge extension that copies your whole Google Photos library, as original files, to your own AWS S3, Azure or Cloudflare R2 storage. Your keys; files go straight from your browser to your bucket. No server in between.
+
+**Links:** https://github.com/ogamaniuk/google-photos-backup, plus the Chrome
+Web Store and Edge Add-ons links once they are live.
+
+**Topics:** Chrome Extensions, Open Source, Privacy. Alternates: Photography,
+Developer Tools.
+
+**Pricing:** Free.
+
+**Thumbnail** (240×240): `docs/store/producthunt/thumbnail-240.png`
+
+**Gallery** (1270×760, in this order):
+
+1. `docs/store/producthunt/1-cover.png`: name, tagline, destinations
+2. The video (YouTube link): 38 s, captions, no sound
+3. `docs/store/producthunt/2-overview.png`: "Copies your whole library, as original files"
+4. `docs/store/producthunt/3-by-date.png`: "Watch every month fill in, 2004 to today"
+5. `docs/store/producthunt/4-storage-class.png`: "Pick a storage class and see the monthly cost first"
+6. `docs/store/producthunt/5-setup.png`: "Paste your key: it fills in the form and tests itself"
+
+The video and images 2 and 3 come from a real run on the author's library.
+The Google account address in them is replaced with "you@gmail.com".
+
+### Maker's first comment
+
+> Hi everyone! I made Photos Backup after the recent reports of people locked out of their Google accounts and losing their photos overnight. I have 22 years of photos in one Google account, and I wanted a second copy that doesn't depend on it.
+>
+> What it does:
+>
+> - Copies every photo and video as the original file, not the smaller re-encoded copy the usual download link gives you.
+> - Saves to storage you own: your own AWS S3 bucket, Azure container, Cloudflare R2 bucket, or a folder on your PC.
+> - Lets you pick a storage class and shows the monthly cost first. My 340 GB library comes to about $0.34 a month in Glacier Deep Archive.
+> - Resumes after you close the browser and skips what's already backed up, so you can run it again later for new photos.
+> - Shows month by month what's done.
+>
+> What it doesn't have: an account with us, a server, analytics. Your keys stay in your browser and the files go straight to your bucket. It's MIT licensed, so you can read every line.
+>
+> Honest limits: Google closed whole-library access in its Photos API in March 2025, so the extension uses the Google Photos website's own requests, and it can break when Google changes the site. Albums, captions and the motion part of Live Photos aren't copied yet. It isn't affiliated with Google.
+>
+> I'd love to hear where setup trips you up, and which storage you'd want next: Backblaze B2, MinIO, something else?
+
+For questions in the comments, reuse the short answers in the Show HN
+section above (Takeout, rclone, account risk, permissions, keys, EXIF).
+
+### Video
+
+`dist/photos-backup-launch.mp4`: 1920×1080, 30 fps, 38 s, H.264, no audio,
+4.5 MB. Built from the screen recording of 2026-12-01 08:31 with
+`tools/launch-video/` (rendered on kc-local):
+
+| Time | Shows | Caption |
+|---|---|---|
+| 0–3 s | Title card | Photos Backup for Google Photos |
+| 3–8 s | Overview during a real run (51,799 items) | Copies your whole Google Photos library, as original files |
+| 8–16 s | Custom switched to Normal; speed goes up, time left drops (1.5× speed) | Gentle, Normal or Fast: you choose the pace |
+| 16–27 s | By date view, hovering months, scrolling to 2004 | Every month from 2004 to today, filling in as it goes |
+| 27–34 s | Overview again, 7.5 MB/s | Straight to your own S3, Azure, R2 or PC. No server in between. |
+| 34–38 s | End card | Your keys. Your bucket. No middleman. + GitHub link |
+
+Edits: browser tabs, address bar and Edge's "started debugging" bar are
+cropped off; the Google account address is tracked frame by frame and
+replaced with "you@gmail.com" (`track.py`).
+
 
 ---
 
