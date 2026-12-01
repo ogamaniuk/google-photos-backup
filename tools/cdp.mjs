@@ -50,7 +50,8 @@ if (cmd === 'targets') {
   await s.ready;
   if (w) await s.send('Emulation.setDeviceMetricsOverride', { width: +w, height: +(h || 900), deviceScaleFactor: 1, mobile: +w < 600 });
   await new Promise((r) => setTimeout(r, 600));
-  const r = await s.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+  const exact = process.env.EXACT === '1'; // EXACT=1: exactly the viewport (store screenshots)
+  const r = await s.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !exact });
   if (w) await s.send('Emulation.clearDeviceMetricsOverride');
   s.close();
   fs.writeFileSync(out, Buffer.from(r.result.data, 'base64'));

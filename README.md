@@ -1,81 +1,313 @@
-# google-backup
+# Photos Backup for Google Photos
 
-Back up what you keep on Google to storage you own (R2, S3, Azure, local disk).
-First piece: a browser extension that copies Google Photos originals using the
-user's own signed-in session, since the Photos Library API no longer lets apps
-read a whole library (March 2025).
+A Chrome and Edge extension that copies your whole Google Photos library, as
+original files, to storage you own: your own Amazon S3 bucket, your own Azure
+Blob container, or a folder on your PC.
 
-## Dashboard
+You bring your own keys. Files go straight from your browser to your bucket.
+There is no server of ours in between, and no analytics.
 
-The toolbar icon opens `run.html` as a full tab (focuses it if already open):
-Start / Pause / Resume / Rescan / Retry failed, live speed (90 s window), time
-left with finish time, per-kind progress, activity log, and settings that apply
-mid-run (Gentle / Normal / Fast presets, parallel downloads, pause between
-items, max items per hour, include videos, destination).
+**Why:** in late November 2026 there were news reports of people locked out of
+their Google accounts, losing Gmail and Photos overnight. If your only copy of
+twenty years of photos sits in one account, one lockout is enough to lose it.
+This makes a second copy somewhere you control.
 
-- What is backed up is tracked twice: per item in the browser (IndexedDB, by
-  Google media key) and at the destination (`backup/index.jsonl`). On every
-  Start/Resume the dashboard asks the destination what it already holds
-  (`GET /have?full=1`) and skips those, so a new browser or a reinstalled
-  extension doesn't download everything again.
-- Progress lives in the browser: IndexedDB holds every item and its status,
-  `chrome.storage` holds settings. Closing the tab or the browser loses at most
-  10 s of the timer; items mid-copy go back in the queue; Resume continues.
-- Time left = remaining bytes (measured average size per photo and per video)
-  ÷ live speed, or the average of earlier runs when paused, never sooner than
-  the hourly limit allows.
-- Pauses run on a Web Worker timer, so a background tab keeps full speed
-  (tested: about 320 items/min hidden, versus 65 to 78 with page timers).
-- `run.html?demo=1` runs the same dashboard on a fake 4,000-item library in
-  its own database; nothing is downloaded.
+![Dashboard while a backup runs](docs/img/overview.png)
 
-## Layout
+## Contents
 
-- `extension/` MV3 extension (Chrome / Edge). `engine.js` scan/queue/workers/
-  speed/ETA, `store.js` IndexedDB, `gphotos.js` internal-API client and source,
-  `mock.js` demo source, `run.html/css/js` dashboard.
-- `receiver/server.mjs` local stand-in for a bucket: `PUT /item` writes a file
-  to `backup/`, `GET /have` lists stored keys (resume), `POST /log` for events.
-- `tools/cdp.mjs` small DevTools-protocol driver used during development.
+- [What it does](#what-it-does)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Setting up storage](#setting-up-storage)
+- [How it works](#how-it-works)
+- [Privacy and security](#privacy-and-security)
+- [Speed](#speed)
+- [Limits](#limits)
+- [FAQ](#faq)
+- [Development](#development)
+- [License](#license)
 
-Run: `node receiver/server.mjs` (saves to `backup/`; set `BACKUP_DIR` to use another folder or drive; uploads are refused below 2 GB free, `MIN_FREE_GB` to change), load `extension/` unpacked (Developer mode),
-click the toolbar icon.
+## What it does
 
-## POC results (2026-11-30, Chrome 158 on Windows, home connection)
+- Copies every photo and video as the **original file**, not a re-encoded copy.
+- Saves to **AWS S3**, **Azure Blob Storage**, or **a folder on this PC**
+  (through a small local program; a developer option for now).
+- **Resumes.** Progress is kept in the browser. Close the tab or the browser,
+  come back, press **Resume**, and it continues where it stopped.
+- **Skips what is already there.** On every Start and Resume it lists your
+  bucket and skips files it already holds, even from a fresh browser.
+- **Speed presets:** Gentle (1 at a time, at most 1,500 items an hour),
+  Normal (3 in parallel) and Fast (6 in parallel), or your own mix of
+  parallel downloads, pause between items and maximum per hour.
+- Include or leave out videos.
+- Shows live speed, time left and an expected finish time.
+- **By date** tab: a year by month grid that shows how much of each month is
+  backed up.
+- **Activity** list: one line per saved file. Click it to open the file in the
+  AWS console or show it in its folder on your PC.
+- **Stops by itself, and says why,** when uploads keep failing, when your
+  storage refuses the keys, when Google signs you out, or when the local disk
+  is nearly full.
+- **One Google account per backup.** It refuses to mix two libraries.
 
-Test library: 51,799 items (45,550 photos, 6,249 videos, 920 Live Photos), 2004 to 2026.
+Files are saved as:
+
+```
+<folder>/<YYYY-MM>/<id>_<original file name>
+google-photos/2024-07/Wifblv73NI_PXL_20240714_181502.jpg
+```
+
+`<folder>` is `google-photos/` unless you change it. `<YYYY-MM>` is the month
+the photo was taken (UTC). `<id>` is the last 10 characters of Google's ID for
+the item, so two files called `IMG_0001.JPG` never overwrite each other.
+
+![By date view](docs/img/by-date.png)
+
+## Install
+
+**Chrome Web Store:** coming soon.
+**Microsoft Edge Add-ons:** coming soon.
+
+Until then, install from the release zip:
+
+1. Download `photos-backup-extension-<version>.zip` from
+   [Releases](https://github.com/ogamaniuk/google-photos-backup/releases).
+2. Unzip it into a folder you will keep (for example
+   `Documents\photos-backup-extension`). The browser loads the extension from
+   that folder, so do not delete it.
+3. Open `chrome://extensions` (Chrome) or `edge://extensions` (Edge).
+4. Turn on **Developer mode** (top right in Chrome, left sidebar in Edge).
+5. Click **Load unpacked** and pick the unzipped folder (the one with
+   `manifest.json` in it).
+6. Pin the extension and click its icon. The dashboard opens in a tab.
+
+Extensions loaded this way do not update themselves. To update, unzip the new
+version over the old folder and click the reload icon on the extensions page.
+Your progress and settings are kept.
+
+## Quick start
+
+1. **Sign in** to [photos.google.com](https://photos.google.com) in the same
+   browser. The account shown at the top right of the dashboard is the one
+   that will be backed up.
+2. **Choose where to back up.** Under **Back up to**, paste or drop your key
+   into the box: an Azure Blob SAS URL, or the access-key `.csv` file AWS lets
+   you download (then type your bucket name). The fields fill in and the
+   connection is tested. You can also pick AWS S3 or Azure, fill the fields
+   by hand and press **Test connection**. No storage yet? See
+   [Setting up storage](#setting-up-storage).
+3. **Press Start backup.** It estimates the library size, scans the library
+   (about 2 minutes per 50,000 items), then copies newest first. Keep the tab
+   open; it can be in the background.
+
+![Setting up a destination](docs/img/setup.png)
+
+## Setting up storage
+
+You need storage of your own and a key that can reach only that storage.
+Each guide takes about 5 minutes and matches the steps shown inside the
+extension.
+
+- [AWS S3 setup](docs/setup-aws.md): a bucket, a user with a policy for that
+  one bucket (the extension shows the policy with your bucket name filled in),
+  and an access key. The region is found automatically.
+- [Azure Blob setup](docs/setup-azure.md): a storage account, a private
+  container, and a container SAS URL. Or press **Deploy to Azure** and let a
+  template create all three:
+
+  [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fogamaniuk%2Fgoogle-photos-backup%2Fmain%2Fdeploy%2Fazure.json)
+
+**Test connection** writes one small file, `<folder>/.photos-backup-test.txt`,
+and lists the folder. It must pass before you start.
+
+S3-compatible services other than AWS (Cloudflare R2, Backblaze B2, MinIO) are
+not supported yet.
+
+## How it works
+
+1. **Listing.** The extension asks Google Photos for your library the same way
+   the photos.google.com web app does, using your signed-in session. It gets
+   metadata only: an ID, a download link, the date taken, and whether each
+   item is a photo or a video. Nothing is downloaded at this stage.
+2. **Downloading.** For each item it downloads the original: photos with the
+   `=s0-d-I` form of the photo link, videos with the `=dv` link. (The
+   better-known `=d` link returns a smaller, re-encoded JPEG, not the
+   original.)
+3. **Uploading.** Each file goes straight from your browser to your bucket,
+   signed with your keys (AWS Signature Version 4 or an Azure SAS URL).
+4. **Tracking.** Each item's status is saved in the browser (IndexedDB), so a
+   closed tab loses nothing. Your bucket is the final word: on every Start and
+   Resume the extension lists it and marks what is already there as done.
+
+Google's download links only work with your Google session cookies. Without
+them Google returns a sign-in page. That is why the copying has to happen in
+your browser and cannot be handed to a server.
+
+### The honest part: internal endpoints
+
+Google closed full-library access in its Photos Library API in March 2025.
+Apps can no longer read your whole library through an official API. This
+extension therefore uses the **internal endpoints of the Google Photos web
+app**, the same requests your browser makes when you scroll through
+photos.google.com.
+
+What that means for you:
+
+- **It can break without warning** when Google changes its web app. If
+  listing or downloads stop working, check
+  [Issues](https://github.com/ogamaniuk/google-photos-backup/issues) and
+  update when a fix is out. Your existing backup is not affected.
+- It only reads. It never changes or deletes anything in your Google account.
+- It is not an official Google product, and Google does not support it.
+
+## Privacy and security
+
+- **No server of ours.** The extension talks only to Google Photos (to read
+  your library) and to the storage you configure (to write it). There is no
+  backend, no account with us, no analytics, no crash reporting.
+- **Keys stay in your browser.** Your AWS keys or Azure SAS URL are stored in
+  the extension's local storage in your browser profile and are sent only to
+  AWS or Azure. They are not encrypted at rest, so anyone who can use your
+  browser profile can read them.
+- **Use a key that can reach only one bucket or container.** The setup guides
+  show how, and how to revoke the key when you are done.
+- Your Google account email is read from the Google Photos page only to label
+  the backup and to refuse mixing accounts. It stays in the browser.
+
+Full details: [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+
+## Speed
+
+Measured on a real library of 51,799 items (2004 to 2026), Chrome on Windows,
+a home internet connection:
 
 | Step | Result |
 |---|---|
-| List whole library (metadata only) | 119 s, 107 requests of 500 items, 437 items/s |
-| Back up 200 photos spread across all years, 3 in parallel | 56 s, 491.6 MB, 3.56 photos/s, 8.8 MB/s, 0 failures |
-| Download vs. write time | 98% of the time is the download from Google |
-| Originals check | 10/10 spot checks byte-exact with Google's recorded original size; 193/193 JPEGs at full listed resolution; 191 carry EXIF |
-| Average photo | 2.46 MB (193 JPEG, 7 PNG) |
+| Estimate library size before scanning | about 3 s, within about 5% |
+| List the whole library (metadata only) | 119 s, about 437 items/s |
+| Copy with 3 parallel downloads (Normal) | about 8.8 MB/s, 3.6 photos/s |
+| Where the time goes | about 98% is the download from Google |
+| Whole library | about 340 GB, roughly 11 hours |
 
-Estimate for the whole test library at this speed: photos about 112 GB / 3.6 h;
-videos roughly 225 GB / 7 h (video size from only 4 samples, not yet downloaded
-end to end). Roughly 11 hours in total for about 340 GB.
+Your speed depends mostly on your download speed from Google. Gentle is capped
+at 1,500 items an hour, so a library of about 52,000 items takes at least 35
+hours on Gentle.
 
-## What we learned about the internal API
+Originals check: spot checks of photos were byte-for-byte the size Google
+records for the original. Videos matched Google's recorded sizes exactly.
 
-- Listing: `batchexecute` rpc `lcxiM`, args `[pageToken, null, 500, null, 1, 3]`;
-  payload `[items, nextPageToken, lastTimestamp]`. Item: `[mediaKey, [baseUrl, w, h, …], takenMs, dedupKey, tzOffset, uploadedMs, …, {ext}]`;
-  `ext` has key `76647426` for videos, `146008172` for Live Photos.
-- Item details: rpc `VrseUb`, args `[mediaKey, null, null, null, null]`. Key
-  `318563170` = `[[quotaKind, originalBytes, …]]`; `quotaKind 2` (free Pixel
-  storage-saver uploads) reports 0 bytes.
-- Originals: `baseUrl + "=s0-d-I"` is the original photo, byte-exact.
-  `"=d"` is a smaller re-encoded JPEG (2.8 MB vs 3.6 MB original). Videos `"=dv"`.
-- Every download needs the session cookies; without them Google returns a
-  sign-in page. A server cannot pull the files on its own; the browser must.
-- From page context, photo URLs allow CORS but `=dv` does not, so videos need
-  the extension's host permissions.
+## Limits
 
-## Open items
+- **Very large files** (over about 2 GB) may fail. They are listed under
+  Failed and the rest of the backup continues.
+- **Edits are not re-copied.** If you edit a photo in Google Photos after it
+  was backed up, the backup keeps the version it copied.
+- **Deletions are never copied.** Deleting something in Google Photos never
+  deletes it from your backup.
+- **Live Photos:** the still image is backed up, not the motion part (yet).
+- **Not exported yet:** albums, captions, favorites, and other Google Photos
+  metadata. The date taken is in the folder name and, for most photos, in the
+  file's own EXIF data.
+- **New photos** are not picked up automatically. Press **Rescan library**,
+  then **Resume**, from time to time.
+- **One Google account per backup.** To back up a second account, use a second
+  browser profile.
+- **Google may rate-limit or flag unusual activity.** That is why Gentle
+  exists. If you see errors from Google, switch to Gentle.
 
-- Videos end to end through the extension (`=dv`), and Live Photo motion part.
-- Album membership, captions, favorites into a sidecar JSON.
-- Edits: check whether `=s0-d-I` returns the edited or the untouched original.
-- Real bucket targets (R2 / S3 multipart, Azure Blob) with scoped keys.
-- Pace and caps to avoid tripping Google's abuse systems on full runs.
+## FAQ
+
+**Is this allowed by Google?**
+It automates what you can do by hand in the Google Photos web app for your
+own account: open each photo and download it. It is not affiliated with or
+endorsed by Google, and Google's terms of service discourage automated access
+to its services. Use the Gentle preset if you want the backup to look as much
+like normal use as possible. You are responsible for your own account.
+
+**Why not use Google Takeout?**
+Takeout is Google's official export and is worth knowing about. It gives you
+zip archives that you download and unpack yourself. This extension copies
+file by file into your own bucket, resumes after interruptions, and skips
+what is already there, so you can run it again later to pick up new photos.
+Using both is fine.
+
+**Does it need my Google password?**
+No. It uses the session of the Google account you are already signed in to in
+the same browser.
+
+**Can it delete anything in my Google account?**
+No. It only lists and downloads.
+
+**What happens if I close the tab or the computer sleeps?**
+The backup stops. Progress is saved after every file. Open the dashboard again
+and press **Resume**. Files that were half copied are copied again.
+
+**Can I move the backup to another bucket later?**
+Yes. Change the destination in **Back up to** and press **Resume**. It copies
+everything to the new place, skipping whatever is already there. The library
+scan is kept.
+
+**I reinstalled the extension. Does it start from zero?**
+It scans the library again (about 2 minutes per 50,000 items), then lists your
+bucket and skips everything already in it.
+
+**How much does the storage cost?**
+That depends on your provider, region and storage class. A library of about
+52,000 items was about 340 GB. Check current pricing on the provider's page.
+The setup guides list what you are charged for.
+
+**Can I use Cloudflare R2, Backblaze B2 or MinIO?**
+Not yet. Only AWS S3, Azure Blob Storage, and the local folder option.
+
+**Does it work in Firefox or Safari?**
+No. Chrome and Edge only for now.
+
+## Development
+
+The extension has no build step and no dependencies. It is plain JavaScript
+modules in `extension/`.
+
+- **Load it:** `chrome://extensions` → Developer mode → **Load unpacked** →
+  pick the `extension/` folder. After a code change, click the reload icon.
+- **Demo mode:** open the dashboard, then add `?demo=1` to its address
+  (`chrome-extension://<id>/run.html?demo=1`). It runs the same dashboard on
+  a fake 4,000-item library, in its own database. Nothing is downloaded or
+  uploaded.
+- **Local folder destination:** run `node receiver/server.mjs` (Node 18 or
+  later, no dependencies). It listens on `http://127.0.0.1:8787` and saves to
+  `backup/`. Set `BACKUP_DIR` to use another folder or drive. Uploads are
+  refused when less than 2 GB is free (`MIN_FREE_GB` to change). Then pick
+  **This PC** in the dashboard.
+- **Release zip:** `powershell tools/pack.ps1` writes
+  `dist/photos-backup-extension-<version>.zip`, with the version taken from
+  `extension/manifest.json`. Pushing a tag `v<version>` (matching the
+  manifest) makes GitHub Actions (`.github/workflows/release.yml`) build the
+  same zip and attach it to a GitHub Release.
+
+Layout:
+
+| Path | What it is |
+|---|---|
+| `extension/gphotos.js` | Google Photos client: session, listing, size estimate, downloads |
+| `extension/engine.js` | Scan, queue, parallel workers, speed, time left, auto-pause |
+| `extension/destinations.js` | AWS S3 (SigV4 in the browser), Azure Blob (SAS), local receiver |
+| `extension/keyparse.js` | Recognises a pasted or dropped key (Azure SAS URL, AWS key `.csv`) |
+| `extension/store.js` | IndexedDB progress store |
+| `extension/run.html`, `run.js`, `run.css` | Dashboard |
+| `extension/timeline.js` | By date grid |
+| `extension/mock.js` | Fake library for demo mode |
+| `receiver/server.mjs` | Local receiver for the This PC destination |
+| `deploy/azure.json` | ARM template behind the Deploy to Azure button |
+| `tools/pack.ps1` | Builds the release zip |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the internal endpoints are used
+and what to check when Google changes them, and [TESTING.md](TESTING.md) for
+the manual test guide.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Google Photos is a trademark of Google LLC. This project is not affiliated
+with or endorsed by Google.
