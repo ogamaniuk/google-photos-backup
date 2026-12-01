@@ -343,6 +343,14 @@ function renderSettings() {
   renderDestForm();
 }
 
+// "C:\…\backup\2026-11\Wifblv73NI_PXL_1.mp4" -> "2026-11/PXL_1.mp4"
+function shortLoc(loc) {
+  const parts = loc.split(/[\\/]/).filter(Boolean);
+  const name = (parts.at(-1) || loc).replace(/^[A-Za-z0-9_-]{10}_/, '');
+  const dir = parts.at(-2);
+  return dir && /^\d{4}-\d{2}$|^unknown$/.test(dir) ? `${dir}/${name}` : name;
+}
+
 function renderLog() {
   const ol = $('log');
   if (!engine.log.length) { ol.innerHTML = '<li class="empty">Nothing yet.</li>'; return; }
@@ -352,18 +360,19 @@ function renderLog() {
     const t = document.createElement('time');
     t.textContent = new Date(e.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     const s = document.createElement('span');
-    s.textContent = e.text;
-    if (e.loc) {
-      // Each saved file: where it went, clickable to reveal it.
+    if (e.level === 'saved' && e.loc) {
+      // One short line per saved file: "Saved 2026-11/PXL_….jpg", clickable,
+      // full path on hover.
+      s.append('Saved ');
       const a = document.createElement('button');
       a.type = 'button';
       a.className = 'loc' + (e.open ? '' : ' plain');
-      a.textContent = e.loc;
-      if (e.open) {
-        a.title = e.open.kind === 'local' ? 'Show in folder' : 'Open in the AWS console';
-        a.onclick = () => (e.open.kind === 'url' ? window.open(e.open.url, '_blank', 'noopener') : engine.dest?.open(e.open));
-      }
-      s.append(document.createElement('br'), a);
+      a.textContent = shortLoc(e.loc);
+      a.title = e.loc + (e.open ? (e.open.kind === 'local' ? ' (click to show it in its folder)' : ' (click to open it in the console)') : '');
+      if (e.open) a.onclick = () => (e.open.kind === 'url' ? window.open(e.open.url, '_blank', 'noopener') : engine.dest?.open(e.open));
+      s.append(a);
+    } else {
+      s.textContent = e.text;
     }
     li.append(t, s);
     return li;

@@ -254,7 +254,8 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .keys-note { margin: 10px 0 0; }
 
 /* ---------- saved-file lines in the activity log ---------- */
-.log li.saved span { color: var(--muted); }
+.log li.saved { padding: 2px 0; border-bottom-color: transparent; }
+.log li.saved span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .log .loc {
   font: 12.5px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--accent);
   background: none; border: 0; padding: 0; cursor: pointer; text-align: left; overflow-wrap: anywhere;
