@@ -41,6 +41,13 @@ All notable changes to this project. Versions follow
 - Resume and "already backed up" work with every class.
 - Setup guides: how to choose a class, and how to get archived files back.
 
+### Tested
+
+- Real uploads with the extension's own code: AWS (all five classes, with a
+  bucket-only IAM key), Azure (all tiers including Archive) and R2 (Standard
+  and Infrequent Access, with a token scoped to one bucket). Each file was
+  stored in the class picked and found again by the resume listing.
+
 ## 0.5.0 (not released on its own; included in 0.6.0)
 
 First public release. Everything below is new to anyone outside the test

@@ -96,9 +96,14 @@ Please use a key that can reach only that one bucket or container.
 
 ## 5. New in 0.6.0: please try these
 
-These have not been tried against real storage yet. Signing matches the
-official AWS signer and the R2 endpoint answers correctly to wrong keys, but
-no real file has gone to R2 or to an archive class. Archive classes bill
+Already checked on 2026-11-30 with the extension's own upload code against
+real storage: every AWS class (Standard to Glacier Deep Archive) with a
+bucket-only IAM key, every Azure tier (Hot, Cool, Cold, Archive, account
+default), and R2 Standard and Infrequent Access with a token scoped to one
+bucket. Each file was stored in the class picked, the resume listing found
+them all with the right sizes, and uploading the same file again worked.
+What still needs people is the dashboard end to end on real libraries, and
+getting archived files back. Archive classes bill
 each file for 90 or 180 days even if you delete it, so test with a few dozen
 files: turn off **Include videos** and press **Pause** after a minute.
 
