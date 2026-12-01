@@ -246,6 +246,36 @@ export class Engine extends EventTarget {
 
   // ---------- running ----------
 
+  // The destination is the source of truth for what is backed up: items it
+  // already holds are marked done, so a fresh browser, a reinstalled extension
+  // or cleared browser data doesn't download everything again.
+  async reconcile() {
+    if (this.src.simulatedUpload) return 0; // demo: nothing is stored anywhere
+    let have;
+    try {
+      const r = await fetch(`${this.settings.destination.replace(/\/$/, '')}/have?full=1`, { signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      have = new Map((await r.json()).map((h) => [h.key, h.size]));
+    } catch (e) {
+      this.addLog(`Couldn't read what the destination already has (${e.message}).`, 'error');
+      return 0;
+    }
+    const marked = [];
+    for (const it of this.items.values()) {
+      if (it.status !== 'done' && have.has(it.key)) {
+        it.status = 'done'; it.bytes = have.get(it.key) || it.bytes || 0; it.fromDestination = true;
+        delete it.error;
+        marked.push(it);
+      }
+    }
+    if (marked.length) {
+      await store.putItems(marked);
+      this.addLog(`${marked.length.toLocaleString()} items were already at the destination; skipping them.`);
+    }
+    this.meta.destinationChecked = Date.now();
+    return marked.length;
+  }
+
   async start() {
     if (!this.meta.scanComplete) { const ok = await this.scan(); if (!ok) return; }
     await this.resume();
@@ -260,6 +290,7 @@ export class Engine extends EventTarget {
       this.note = e.message; this.addLog(e.message, 'error'); this.emit(); return;
     }
     this.failStreak = 0; this.runOk = 0;
+    await this.reconcile();
     this.queue = [...this.items.values()]
       .filter((it) => it.status === 'pending' && this.wanted(it))
       .sort((a, b) => (b.taken || 0) - (a.taken || 0)); // newest first

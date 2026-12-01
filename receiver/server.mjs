@@ -47,12 +47,20 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ ok: true, size }));
     }
     if (req.method === 'GET' && url.pathname === '/have') {
-      // Keys already stored, so a rerun resumes instead of re-downloading.
-      const keys = fs.existsSync(indexFile)
-        ? fs.readFileSync(indexFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).key)
-        : [];
+      // What is already stored, so a rerun (even from a fresh browser) skips it.
+      // Only counts entries whose file is still on disk. ?full=1 adds sizes.
+      const have = new Map();
+      if (fs.existsSync(indexFile)) {
+        for (const l of fs.readFileSync(indexFile, 'utf8').split('\n')) {
+          if (!l) continue;
+          const r = JSON.parse(l);
+          if (fs.existsSync(path.join(root, r.file))) have.set(r.key, r.size);
+        }
+      }
       res.setHeader('content-type', 'application/json');
-      return res.end(JSON.stringify(keys));
+      return res.end(JSON.stringify(url.searchParams.has('full')
+        ? [...have].map(([key, size]) => ({ key, size }))
+        : [...have.keys()]));
     }
     if (req.method === 'POST' && url.pathname === '/pull') {
       // The browser only hands over the item's download link; Node fetches the

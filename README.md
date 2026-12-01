@@ -13,6 +13,11 @@ left with finish time, per-kind progress, activity log, and settings that apply
 mid-run (Gentle / Normal / Fast presets, parallel downloads, pause between
 items, max items per hour, include videos, destination).
 
+- What is backed up is tracked twice: per item in the browser (IndexedDB, by
+  Google media key) and at the destination (`backup/index.jsonl`). On every
+  Start/Resume the dashboard asks the destination what it already holds
+  (`GET /have?full=1`) and skips those, so a new browser or a reinstalled
+  extension doesn't download everything again.
 - Progress lives in the browser: IndexedDB holds every item and its status,
   `chrome.storage` holds settings. Closing the tab or the browser loses at most
   10 s of the timer; items mid-copy go back in the queue; Resume continues.
