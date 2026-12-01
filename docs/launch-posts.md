@@ -11,33 +11,108 @@ Repo: https://github.com/ogamaniuk/google-photos-backup
 
 ## Show HN
 
-**Title** (under 80 characters):
+### Before posting
+
+1. **Publish the release first.** The post says "install from the release
+   zip", and there is no release yet. From the repo:
+   `git tag v0.6.0 && git push personal v0.6.0`, then
+   `gh release create v0.6.0 dist/photos-backup-extension-0.6.0.zip -R ogamaniuk/google-photos-backup --title "0.6.0"`
+   with the 0.6.0 CHANGELOG entry as the notes.
+2. Install that zip with Load unpacked in a clean browser profile and run a
+   few hundred items to a bucket, so the first person to try it does too.
+3. If the Chrome Web Store or Edge listing is live, replace the install line
+   in the text below with the store link.
+4. Post Tuesday to Thursday, about 8 to 10 am US Pacific, from your own HN
+   account, and keep the next 3 to 4 hours free to answer comments.
+5. Never ask anyone to upvote or share the HN link for votes; HN detects it
+   and buries the post.
+
+### Title
+
+Under 80 characters. Pick one:
 
 > Show HN: Back up your whole Google Photos library to your own S3, Azure or R2
 
-**URL:** the GitHub repo.
+> Show HN: Copy your Google Photos originals to your own S3, Azure or R2 bucket
 
-**Text:**
+**URL:** https://github.com/ogamaniuk/google-photos-backup
 
-> I built a Chrome/Edge extension that copies a whole Google Photos library, as original files, into storage you own: your own S3 bucket, Azure Blob container or Cloudflare R2 bucket, in any storage class down to Glacier Deep Archive or Azure Archive. You paste your own keys; uploads go straight from the browser to your bucket. There is no server in between and no analytics. MIT licensed.
+### Text
+
+Paste into the text box together with the URL.
+
+> I built an open-source Chrome/Edge extension that copies a whole Google Photos library, as original files, into storage you own: an S3 bucket, an Azure Blob container or a Cloudflare R2 bucket. You paste your own keys, and each file goes straight from the browser to your bucket. There is no server in between and no analytics. MIT licensed, plain JavaScript, no build step.
 >
-> Why: after the recent reports of people being locked out of their Google accounts and losing Photos and Gmail overnight, I wanted a second copy of 22 years of photos that does not depend on one account.
+> Why: after the recent reports of people locked out of their Google accounts and losing Photos and Gmail overnight, I wanted a second copy of 22 years of photos that doesn't depend on one account.
 >
-> Why an extension: Google closed full-library access in the Photos Library API in March 2025. So the extension uses the same internal requests the photos.google.com web app makes, with your signed-in session. The download links only work with your Google cookies (without them you get a sign-in page), so the copying has to happen in the browser. The honest downside: it can break whenever Google changes the web app.
+> Why an extension: since March 2025 the Photos Library API only gives apps the items they uploaded themselves, so whole-library tools built on it stopped working. The extension uses the same internal requests the photos.google.com web app makes, with your signed-in session. The download links only work with your Google cookies (without them you get a sign-in page), so the copying has to happen in the browser, not on a server. The honest downside: it can break whenever Google changes the web app.
 >
-> Some details that took a while to find:
+> Things that took a while to find:
 >
 > - The well-known `=d` download suffix gives you a re-encoded JPEG, smaller than the original. `=s0-d-I` returns the original; spot checks matched the size Google records for the original byte for byte. Videos come through `=dv` and matched exactly.
 > - Google gives no item count, so before scanning it estimates the library size by bisecting for the oldest item and sampling density at 12 points in time. It lands within about 5% in about 3 seconds.
-> - S3 and R2 requests are signed in the browser (SigV4 with WebCrypto). Azure uses a container SAS URL. There is a Deploy to Azure template that creates a private container and outputs the SAS URL.
+> - S3 and R2 requests are signed in the browser (SigV4 with WebCrypto). Azure uses a container SAS URL.
+> - Each destination has a storage-class picker down to Glacier Deep Archive or Azure Archive. Azure Archive only works on LRS/GRS/RA-GRS accounts, so the connection test checks the account first, and an archived blob can't be overwritten, so a re-upload that hits one counts as already saved.
 >
-> Numbers from my library (51,799 items, 2004 to 2026, home connection): listing the whole library took 119 s. Copying with 3 parallel downloads ran at about 8.8 MB/s, 3.6 photos/s; about 98% of the time is the download from Google. The whole thing is about 340 GB and roughly 11 hours.
+> Numbers from my library (51,799 items, 2004 to 2026, home connection): listing the whole library took 119 s. Copying with 3 parallel downloads ran at about 8.8 MB/s, 3.6 photos/s; about 98% of the time is the download from Google. The whole library is about 340 GB, roughly 11 hours at that rate. Stored, that is about $0.34 a month in Glacier Deep Archive, $5 in R2 or $7.80 in S3 Standard. The catch with archive classes: a restore takes 12 to 48 hours, and pulling everything back out of AWS costs tens of dollars in transfer fees. R2 has no transfer fee.
 >
-> It resumes after you close the browser (progress in IndexedDB), checks the bucket and skips what is already there, and pauses with a plain reason if uploads keep failing or the keys are refused. There is a Gentle mode (one at a time, max 1,500 an hour) for people who want to look as much like normal use as possible.
+> It resumes after you close the browser (progress in IndexedDB), lists the bucket and skips what is already there, and pauses with a plain reason if uploads keep failing or the keys are refused. There is a Gentle mode (one at a time, at most 1,500 an hour) for people who want it to look as much like normal use as possible.
 >
 > Limits: files over about 2 GB may fail; Live Photos are still image only; albums, captions and favorites are not exported yet; edits after backup are not re-copied. It is not affiliated with Google, and Google's terms discourage automated access, so use it on your own account and at your own judgement.
 >
-> Install is from the release zip for now (Load unpacked); Chrome Web Store and Edge Add-ons listings are coming soon. I would like to hear where setup is confusing, and whether anyone wants other S3-compatible targets (B2, MinIO) next.
+> Install is from the release zip for now (Developer mode, Load unpacked); Chrome Web Store and Edge Add-ons listings are coming soon. I'd like to hear where setup is confusing, and whether people want B2, MinIO or Firefox next.
+
+### Answers to likely questions
+
+Short and factual; link the README section instead of pasting it.
+
+**"Why not Google Takeout?"**
+Takeout is the official export and worth using. It hands you zip files to
+download and unpack, and every new export starts over. This copies file by
+file into your bucket, resumes, and skips what's already there, so re-running
+it later picks up only new photos. Using both is fine.
+
+**"rclone / gphotos-sync / the API?"**
+They use the Photos Library API. Since March 2025 that API only returns items
+the app itself uploaded, so it can't read an existing library. That change is
+the reason this is a browser extension.
+
+**"Won't automated access get my account banned, the very thing you're
+protecting against?"**
+Fair point, and there's no guarantee either way. It makes the same requests
+the web app makes when you scroll and open photos, only for your own account,
+and Gentle mode caps it at 1,500 items an hour. If you want to be careful,
+use Gentle and let it run over a few days.
+
+**"What permissions does it ask for, and why?"**
+photos.google.com and the googleusercontent domains to list and download;
+amazonaws.com, blob.core.windows.net and r2.cloudflarestorage.com to upload;
+127.0.0.1 for the optional local receiver; `tabs` to find the open Google
+Photos tab and send the listing requests through it; `storage` and
+`unlimitedStorage` for progress. No other sites, no remote code.
+
+**"Where are my keys stored?"**
+In the extension's local storage in your browser profile, not encrypted at
+rest, sent only to your storage provider. Use a key that can reach one bucket;
+the setup guides show how, and SECURITY.md says what that key can do (an R2
+"Object Read & Write" token can also delete in its bucket; Cloudflare has no
+upload-only permission).
+
+**"Why should I trust an extension with my Google session?"**
+You shouldn't have to take my word: it's about a dozen plain JS files with no
+build step and no dependencies, and the release zip is that folder. Network
+access is limited to the hosts above by the manifest.
+
+**"Does it keep EXIF / location?"**
+Yes, because it saves the original file Google stores. Google-side metadata
+(albums, captions, favorites, edits made in Photos) isn't exported yet.
+
+**"Firefox / Safari?"**
+Not yet. Chrome and Edge only.
+
+**"Immich / PhotoPrism?"**
+The layout is `<folder>/<YYYY-MM>/<id>_<original name>`, so you can point
+them at a synced copy of the bucket or use the local-folder receiver.
 
 ---
 
