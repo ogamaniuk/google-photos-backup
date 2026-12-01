@@ -331,36 +331,35 @@ github.com/ogamaniuk/google-photos-backup
 
 ## Reddit: r/ClaudeCode
 
-The angle here is how it was built, not the product. Check the subreddit's
-self-promotion rules before posting; post from your own account and answer
-comments.
+The whole post is about Google account lockouts; the tool is the answer and
+Claude Code is one line, which is what keeps it on topic for the sub. Check
+the subreddit's self-promotion rules first. Every claim about Google below is
+either a documented case or something anyone can check; keep it that way in
+the comments (no "Google bans everyone", no guesses about why).
 
 **Title:**
 
-> Built and shipped an open-source Google Photos backup extension in about a day with Claude Code: what it did, and where I had to step in
+> Google can delete 20 years of your photos with one automated "no", and there's nobody to call. So I had Claude Code build the exit door in a day.
 
 **Body:**
 
-> After the recent stories of people getting locked out of their Google accounts, I wanted a full copy of my Photos library (52k items, 22 years) somewhere I control. Google closed whole-library access in the Photos API in March 2025, so it had to be a browser extension that uses the web app's own requests. I built it with Claude Code, from the first proof of concept to the GitHub release, in about a day (first commit Nov 30 afternoon, v0.6.0 released Dec 1).
+> Quick reminder of how Google account support works:
 >
-> The result: a Chrome/Edge extension that copies original files to your own S3, Azure or Cloudflare R2 bucket, with your own keys and no server in between. About 3,600 lines of plain JS, MIT: https://github.com/ogamaniuk/google-photos-backup
+> 1. An automated system flags your account.
+> 2. Your Gmail, Drive and every photo you've ever taken disappear at once.
+> 3. You get a form.
+> 4. The form gets an answer that reads like the form.
+> 5. That's it. There is no phone number, no human, no escalation. Your photos are now Google's photos.
 >
-> What Claude Code did that I didn't expect it to handle well:
+> This isn't hypothetical. In 2022 the New York Times reported on a father whose account was disabled after he photographed his toddler's infection for the doctor. Police looked into it and cleared him. Google still didn't give the account back. And this week there's another viral story of someone losing their whole Google life overnight, with the same ending: a form, a template, silence.
 >
-> - **Found the original-file trick by measuring, not guessing.** The well-known `=d` download suffix gives a re-encoded JPEG. It compared downloaded sizes with the sizes Google records and found that `=s0-d-I` returns the original byte for byte.
-> - **Tested the UI itself.** It wrote a tiny Chrome DevTools Protocol driver (`tools/cdp.mjs`), launched a separate Edge profile with the unpacked extension, clicked through the dashboard, and took screenshots after each change. Those screenshots became the store images.
-> - **Checked its own crypto.** S3 and R2 requests are signed in the browser with SigV4. It compared its signatures against the official AWS SDK for every case (storage-class headers, R2 path-style, region `auto`) before trusting them.
-> - **Did real uploads, then cleaned up.** For each provider it made a key limited to one test bucket, uploaded a file in every storage class (Glacier Deep Archive, Azure Archive, R2 Infrequent Access), checked the class each file actually landed in, then deleted the keys. It found two Azure quirks that way: Archive only works on LRS/GRS accounts, and an archived blob can't be overwritten.
-> - **Edited the launch video.** It cut my screen recording on my home server with ffmpeg and tracked my Gmail address frame by frame (it moves when the page scrolls) to replace it with "you@gmail.com".
+> Google's backup plan for your photos is Google. Takeout exists, but it's a pile of zip files you have to request, wait for, download and redo every time, which nobody keeps doing. And since March 2025 the Photos API won't give apps your whole library any more, so the old backup tools stopped working.
 >
-> Where I had to step in:
+> So I built the exit door: a free, open-source Chrome/Edge extension that copies your entire Google Photos library, as original files, into storage you own (your own AWS S3, Azure or Cloudflare R2 bucket, or a folder on your PC). Your keys, straight from your browser to your bucket, no server in between. It resumes, skips what's already copied, and you can re-run it whenever. My 52,000 items from 2004 to today come to about 340 GB, which is about $0.34 a month in Glacier Deep Archive. Cheaper than one appeal form, and it actually answers.
 >
-> - **Taste.** Its first launch video and Product Hunt images had blue title cards and framed screenshots. I said they were cringe. It rebuilt both from the raw recording and screenshots with callouts on top, which is what I should have asked for at the start.
-> - **Ambiguity.** "Set the GitHub logo" got my GitHub avatar first. It also refused to use GitHub's actual logo as my product logo, which was the right call.
-> - **Secrets.** It never typed passwords or keys into web pages. For Cloudflare I pointed it at an API token in another project's `.env`; it used that only to create a token scoped to one test bucket, and deleted that token after the test.
-> - **Anything public.** It drafted the GitHub release, the Show HN post and the Product Hunt page, but asked before publishing each.
+> Built with Claude Code in about a day, first commit to release.
 >
-> What worked best for me: giving it a way to check its own work (a test browser profile it could drive, real buckets with throwaway keys) instead of reviewing every diff myself.
+> https://github.com/ogamaniuk/google-photos-backup
 >
-> Happy to answer questions about the setup, or about the extension itself.
+> Back up your stuff before the robot decides you're a problem. Then tell me where setup is confusing.
 
