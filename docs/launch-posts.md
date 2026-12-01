@@ -1,6 +1,6 @@
 # Launch posts (drafts)
 
-Drafts for Show HN, Product Hunt, X and Reddit. Before posting: check every number against
+Drafts for Show HN, Product Hunt, X and Reddit (r/googlephotos, r/selfhosted, r/ClaudeCode). Before posting: check every number against
 the README, check the links, and replace "coming soon" if the store listings
 are live. No fake quotes, no invented user counts, no claims about why Google
 does anything.
@@ -326,3 +326,41 @@ github.com/ogamaniuk/google-photos-backup
 > No backend, no telemetry, MIT: https://github.com/ogamaniuk/google-photos-backup
 >
 > Feedback welcome, especially from anyone who wants to wire the local receiver into an existing setup.
+
+---
+
+## Reddit: r/ClaudeCode
+
+The angle here is how it was built, not the product. Check the subreddit's
+self-promotion rules before posting; post from your own account and answer
+comments.
+
+**Title:**
+
+> Built and shipped an open-source Google Photos backup extension in about a day with Claude Code: what it did, and where I had to step in
+
+**Body:**
+
+> After the recent stories of people getting locked out of their Google accounts, I wanted a full copy of my Photos library (52k items, 22 years) somewhere I control. Google closed whole-library access in the Photos API in March 2025, so it had to be a browser extension that uses the web app's own requests. I built it with Claude Code, from the first proof of concept to the GitHub release, in about a day (first commit Nov 30 afternoon, v0.6.0 released Dec 1).
+>
+> The result: a Chrome/Edge extension that copies original files to your own S3, Azure or Cloudflare R2 bucket, with your own keys and no server in between. About 3,600 lines of plain JS, MIT: https://github.com/ogamaniuk/google-photos-backup
+>
+> What Claude Code did that I didn't expect it to handle well:
+>
+> - **Found the original-file trick by measuring, not guessing.** The well-known `=d` download suffix gives a re-encoded JPEG. It compared downloaded sizes with the sizes Google records and found that `=s0-d-I` returns the original byte for byte.
+> - **Tested the UI itself.** It wrote a tiny Chrome DevTools Protocol driver (`tools/cdp.mjs`), launched a separate Edge profile with the unpacked extension, clicked through the dashboard, and took screenshots after each change. Those screenshots became the store images.
+> - **Checked its own crypto.** S3 and R2 requests are signed in the browser with SigV4. It compared its signatures against the official AWS SDK for every case (storage-class headers, R2 path-style, region `auto`) before trusting them.
+> - **Did real uploads, then cleaned up.** For each provider it made a key limited to one test bucket, uploaded a file in every storage class (Glacier Deep Archive, Azure Archive, R2 Infrequent Access), checked the class each file actually landed in, then deleted the keys. It found two Azure quirks that way: Archive only works on LRS/GRS accounts, and an archived blob can't be overwritten.
+> - **Edited the launch video.** It cut my screen recording on my home server with ffmpeg and tracked my Gmail address frame by frame (it moves when the page scrolls) to replace it with "you@gmail.com".
+>
+> Where I had to step in:
+>
+> - **Taste.** Its first launch video and Product Hunt images had blue title cards and framed screenshots. I said they were cringe. It rebuilt both from the raw recording and screenshots with callouts on top, which is what I should have asked for at the start.
+> - **Ambiguity.** "Set the GitHub logo" got my GitHub avatar first. It also refused to use GitHub's actual logo as my product logo, which was the right call.
+> - **Secrets.** It never typed passwords or keys into web pages. For Cloudflare I pointed it at an API token in another project's `.env`; it used that only to create a token scoped to one test bucket, and deleted that token after the test.
+> - **Anything public.** It drafted the GitHub release, the Show HN post and the Product Hunt page, but asked before publishing each.
+>
+> What worked best for me: giving it a way to check its own work (a test browser profile it could drive, real buckets with throwaway keys) instead of reviewing every diff myself.
+>
+> Happy to answer questions about the setup, or about the extension itself.
+
