@@ -331,10 +331,17 @@ github.com/ogamaniuk/google-photos-backup
 ## Reddit: r/ClaudeCode
 
 The whole post is about Google account lockouts; the tool is the answer and
-Claude Code is one line, which is what keeps it on topic for the sub. Check
-the subreddit's self-promotion rules first. Every claim about Google below is
-either a documented case or something anyone can check; keep it that way in
-the comments (no "Google bans everyone", no guesses about why).
+Claude Code is one line, which keeps it on topic for the sub. Check the
+subreddit's self-promotion rules first.
+
+Sources (checked 2026-12-01):
+- Noah's post, 2026-11-28, 5.8M views: https://x.com/itsnoahd/status/2126815531189596363
+- His update (account restored; he says the cause was fraud signals from an
+  inactive account plus a gift trial, not Antigravity itself):
+  https://x.com/itsnoahd/status/2127063986550034473
+- In the replies, @Only_21Mil says the same happened to him and he was denied
+  on 2 appeals. That is one person's account, not Google policy: don't state
+  "2 appeals" as a rule.
 
 **Title:**
 
@@ -342,23 +349,25 @@ the comments (no "Google bans everyone", no guesses about why).
 
 **Body:**
 
-> Quick reminder of how Google account support works:
+> Last week Noah (@itsnoahd) posted a screenshot of "Your account has been disabled." Gmail, Drive, Photos, everything, flagged by an automated system as a possible bot. The screen even gives a date when the account will be considered for deletion.
 >
-> 1. An automated system flags your account.
-> 2. Your Gmail, Drive and every photo you've ever taken disappear at once.
-> 3. You get a form.
-> 4. The form gets an answer that reads like the form.
-> 5. That's it. There is no phone number, no human, no escalation. Your photos are now Google's photos.
+> Noah got his account back in about a day. Here's how: the post hit 5.8 million views, people from Google's AI teams replied that they'd look into it, and he already knew folks at DeepMind. He said himself that he hoped it would help people "who might not have been as fortunate to have a prior connection."
 >
-> This isn't hypothetical. In 2022 the New York Times reported on a father whose account was disabled after he photographed his toddler's infection for the doctor. Police looked into it and cleared him. Google still didn't give the account back. And this week there's another viral story of someone losing their whole Google life overnight, with the same ending: a form, a template, silence.
+> That's the whole problem. No viral post, no friend at Google? You get the appeal button. In the same thread someone said they were denied on two appeals and never heard back.
 >
-> Google's backup plan for your photos is Google. Takeout exists, but it's a pile of zip files you have to request, wait for, download and redo every time, which nobody keeps doing. And since March 2025 the Photos API won't give apps your whole library any more, so the old backup tools stopped working.
+> My favorite part: the ban screen itself suggests downloading your data so you can keep it if the account is never restored. Google's own advice is to have a copy somewhere else. So I built one.
 >
-> So I built the exit door: a free, open-source Chrome/Edge extension that copies your entire Google Photos library, as original files, into storage you own (your own AWS S3, Azure or Cloudflare R2 bucket, or a folder on your PC). Your keys, straight from your browser to your bucket, no server in between. It resumes, skips what's already copied, and you can re-run it whenever. My 52,000 items from 2004 to today come to about 340 GB, which is about $0.34 a month in Glacier Deep Archive. Cheaper than one appeal form, and it actually answers.
+> It's a Chrome/Edge extension that copies your whole Google Photos library, as original files, to your own AWS, Azure or Cloudflare storage, or to a folder on your own computer. You decide. They're your files, and nobody else should get to decide that for you.
+>
+> - Free and open source (MIT)
+> - Runs on your machine, in your browser. Your keys, straight to your storage. No server, no account, no tracking.
+> - Original files, not compressed copies. It resumes if you close the browser and skips what's already copied, so you can run it again for new photos.
+>
+> I'm not submitting it to the Chrome Web Store, because I don't expect Google to approve an extension whose whole job is getting your data out of Google. Install it from the GitHub release instead (Developer mode → Load unpacked, about a minute).
 >
 > Built with Claude Code in about a day, first commit to release.
 >
 > https://github.com/ogamaniuk/google-photos-backup
 >
-> Back up your stuff before the robot decides you're a problem. Then tell me where setup is confusing.
+> Back up your photos before you need a viral post to see them again.
 
