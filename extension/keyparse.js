@@ -1,0 +1,61 @@
+// Recognise whatever the user pastes or drops into the "Back up to" card:
+//  - an Azure "Blob SAS URL"                      -> { kind: 'azure', sasUrl }
+//  - the access-key .csv file AWS offers to download -> { kind: 's3', accessKeyId, secretAccessKey }
+//  - access key ID + secret pasted as text          -> same, plus bucket if an s3://name or ARN is in it
+// Returns null when nothing usable is found. Never logs what it parses.
+
+export function parseKeyText(text) {
+  if (!text) return null;
+  const t = String(text).trim();
+
+  const az = t.match(/https:\/\/[a-z0-9]{3,24}\.blob\.core\.windows\.net\/[^\s?"']+\?[^\s"']*\bsig=[^\s"']+/i);
+  if (az) return { kind: 'azure', sasUrl: az[0] };
+  if (/\.blob\.core\.windows\.net/i.test(t) && !/sig=/i.test(t)) {
+    return { kind: 'azure', error: 'That is the plain container URL. Copy the "Blob SAS URL" instead (it ends with a long "sig=…" part).' };
+  }
+
+  const csv = parseAwsCsv(t);
+  if (csv) return csv;
+
+  const id = t.match(/\b(AKIA|ASIA)[A-Z0-9]{16}\b/);
+  const secret = t.match(/(?<![A-Za-z0-9/+=])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/);
+  if (id || secret) {
+    const out = { kind: 's3' };
+    if (id) out.accessKeyId = id[0];
+    if (secret) out.secretAccessKey = secret[0];
+    const bucket = t.match(/arn:aws:s3:::([a-z0-9.-]{3,63})/) || t.match(/s3:\/\/([a-z0-9.-]{3,63})/);
+    if (bucket) out.bucket = bucket[1];
+    return out;
+  }
+  return null;
+}
+
+// AWS key CSV: "Access key ID,Secret access key" (newer) or
+// "User name,Password,Access key ID,Secret access key,Console login link" (older).
+function parseAwsCsv(t) {
+  const lines = t.split(/\r?\n/).map((l) => l.replace(/^﻿/, '').trim()).filter(Boolean);
+  if (lines.length < 2) return null;
+  const head = splitCsv(lines[0]).map((h) => h.toLowerCase());
+  const iId = head.findIndex((h) => h.includes('access key id'));
+  const iSecret = head.findIndex((h) => h.includes('secret access key'));
+  if (iId < 0 || iSecret < 0) return null;
+  const row = splitCsv(lines[1]);
+  const accessKeyId = row[iId]?.trim();
+  const secretAccessKey = row[iSecret]?.trim();
+  if (!accessKeyId || !secretAccessKey) return null;
+  return { kind: 's3', accessKeyId, secretAccessKey, fromCsv: true };
+}
+
+function splitCsv(line) {
+  const out = [];
+  let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}

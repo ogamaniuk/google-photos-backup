@@ -1,0 +1,31 @@
+# Push a tag like v0.5.0 -> builds the extension zip and attaches it to a GitHub release.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches manifest.json
+        run: |
+          v=$(jq -r .version extension/manifest.json)
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != manifest v$v"; exit 1; }
+      - name: Syntax-check the extension
+        run: for f in extension/*.js; do node --check "$f"; done
+      - name: Build zip
+        run: |
+          v=$(jq -r .version extension/manifest.json)
+          mkdir -p dist stage
+          cp -r extension/. stage/
+          rm -f stage/*-preview.html
+          cp TESTING.md stage/
+          (cd stage && zip -qr "../dist/photos-backup-extension-$v.zip" .)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.zip --title "${GITHUB_REF_NAME}" --notes-file CHANGELOG.md --verify-tag

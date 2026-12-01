@@ -1,8 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Google Photos Backup (POC)",
-  "version": "0.4.3",
-  "description": "Copies your Google Photos originals to storage you own: your AWS S3 bucket, Azure container, or this computer.",
+  "name": "Photos Backup for Google Photos",
+  "short_name": "Photos Backup",
+  "version": "0.5.0",
+  "description": "Copy your whole Google Photos library, original files, to your own AWS S3 bucket or Azure container. Your keys, no middleman.",
+  "homepage_url": "https://github.com/ogamaniuk/google-photos-backup",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -33,6 +41,10 @@
     }
   ],
   "action": {
-    "default_title": "Google Photos Backup"
+    "default_title": "Photos Backup",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   }
 }

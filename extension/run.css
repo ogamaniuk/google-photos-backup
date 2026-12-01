@@ -253,6 +253,31 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .test-result.err { color: var(--err); font-weight: 600; }
 .keys-note { margin: 10px 0 0; }
 
+/* paste / drop box */
+.drop {
+  margin: 4px 0 12px; padding: 10px 12px; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bg);
+  transition: border-color 0.15s, background 0.15s;
+}
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop.good { border-style: solid; border-color: var(--ok); }
+.drop.bad { border-style: solid; border-color: var(--err); }
+.drop-label { display: block; font-weight: 650; margin-bottom: 6px; }
+.drop textarea {
+  width: 100%; resize: vertical; min-height: 40px; font: 12.5px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+}
+.drop-foot { margin-top: 4px; }
+.drop-result { margin: 6px 0 0; font-size: 13.5px; font-weight: 600; }
+.drop-result:empty { display: none; }
+.drop-result.ok { color: var(--ok); }
+.drop-result.err { color: var(--err); }
+.drop-result.todo { color: var(--warn); }
+.dest-ok { font-size: 12.5px; font-weight: 700; color: var(--ok); }
+.quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 4px; }
+.quick .hint { flex: 1 1 200px; }
+.primary-link { background: var(--accent); border-color: var(--accent); color: var(--card) !important; text-decoration: none; display: inline-block; }
+.guide .or { margin: 10px 0 0; }
+
 /* ---------- saved-file lines in the activity log ---------- */
 .log li.saved { padding: 2px 0; border-bottom-color: transparent; }
 .log li.saved span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -263,3 +288,4 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .log .loc:hover { text-decoration: underline; }
 .log .loc.plain { color: var(--muted); cursor: default; }
 .log .loc.plain:hover { text-decoration: none; }
+.logo-img { width: 30px; height: 30px; flex: none; }

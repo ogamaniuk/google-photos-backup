@@ -1,7 +1,7 @@
 // Backup engine: scan the library into the browser's memory, then copy items
 // with N parallel workers, pausable at any moment, with live speed and ETA.
 import * as store from './store.js';
-import { makeDestination, isConfigured, shortKey, DEFAULT_DESTINATION } from './destinations.js';
+import { makeDestination, isConfigured, shortKey, monthDir, DEFAULT_DESTINATION } from './destinations.js';
 
 export const PRESETS = {
   gentle: { parallel: 1, delayMs: 1500, maxPerHour: 1500 },
@@ -483,7 +483,7 @@ export class Engine extends EventTarget {
   async upload(it, got, signal) {
     if (this.src.simulatedUpload) {
       await this.src.simulatedUpload(it, got, signal);
-      return { display: `demo/${got.name}`, open: null };
+      return { display: `demo/${monthDir(it.taken)}/${shortKey(it.key)}_${got.name}`, open: null };
     }
     for (let attempt = 0; ; attempt++) {
       try {

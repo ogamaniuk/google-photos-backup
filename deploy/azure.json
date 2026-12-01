@@ -1,0 +1,76 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Photos Backup: a private storage account and container, plus a container SAS URL (Read, Add, Create, Write, List) to paste into the extension."
+  },
+  "parameters": {
+    "storageAccountName": {
+      "type": "string",
+      "defaultValue": "[concat('photos', uniqueString(resourceGroup().id))]",
+      "minLength": 3,
+      "maxLength": 24,
+      "metadata": { "description": "Globally unique, 3-24 lowercase letters and numbers." }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]",
+      "metadata": { "description": "Region for the storage account." }
+    },
+    "redundancy": {
+      "type": "string",
+      "defaultValue": "Standard_LRS",
+      "allowedValues": [ "Standard_LRS", "Standard_ZRS", "Standard_GRS" ],
+      "metadata": { "description": "Standard_LRS is the cheapest. GRS keeps a second copy in another region." }
+    },
+    "accessTier": {
+      "type": "string",
+      "defaultValue": "Cool",
+      "allowedValues": [ "Hot", "Cool" ],
+      "metadata": { "description": "Cool costs less to store and more to read back; a backup is mostly written once." }
+    },
+    "containerName": {
+      "type": "string",
+      "defaultValue": "photos-backup"
+    },
+    "sasValidUntil": {
+      "type": "string",
+      "defaultValue": "[dateTimeAdd(utcNow('u'), 'P1Y', 'yyyy-MM-ddTHH:mm:ssZ')]",
+      "metadata": { "description": "When the SAS URL stops working (default: one year from now)." }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[parameters('storageAccountName')]",
+      "location": "[parameters('location')]",
+      "sku": { "name": "[parameters('redundancy')]" },
+      "kind": "StorageV2",
+      "properties": {
+        "accessTier": "[parameters('accessTier')]",
+        "allowBlobPublicAccess": false,
+        "allowSharedKeyAccess": true,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/default/{1}', parameters('storageAccountName'), parameters('containerName'))]",
+      "dependsOn": [ "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]" ],
+      "properties": { "publicAccess": "None" }
+    }
+  ],
+  "outputs": {
+    "blobSasUrl": {
+      "type": "string",
+      "value": "[format('https://{0}.blob.{1}/{2}?{3}', parameters('storageAccountName'), environment().suffixes.storage, parameters('containerName'), listServiceSas(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), '2023-05-01', createObject('canonicalizedResource', format('/blob/{0}/{1}', parameters('storageAccountName'), parameters('containerName')), 'signedResource', 'c', 'signedPermission', 'racwl', 'signedProtocol', 'https', 'signedExpiry', parameters('sasValidUntil'))).serviceSasToken)]"
+    },
+    "nextStep": {
+      "type": "string",
+      "value": "Copy blobSasUrl above and paste it into the extension: Back up to → Azure."
+    }
+  }
+}

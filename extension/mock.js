@@ -43,10 +43,10 @@ export const source = {
   },
   async download(item, signal) {
     const size = item.video ? rnd(10e6, 60e6) : rnd(0.8e6, 4.5e6);
-    // pretend ~9 MB/s across the connection
-    await wait((size / 9e6) * 1000 * 0.35, signal);
+    // about 3 MB/s per download, ~9 MB/s with 3 in parallel: what a home connection measured
+    await wait((size / 3.2e6) * 1000, signal);
     if (Math.random() < 0.004) throw new Error('demo: simulated network error');
-    return { blob: new Blob(['demo']), name: `${item.key}.jpg`, type: item.video ? 'video/mp4' : 'image/jpeg', size };
+    return { blob: new Blob(['demo']), name: demoName(item), type: item.video ? 'video/mp4' : 'image/jpeg', size };
   },
   async freshUrl(key) { return `demo://${key}`; },
   simulatedUpload: (_it, _got, signal) => wait(rnd(5, 25), signal),
@@ -54,6 +54,18 @@ export const source = {
 
 // Same worker-backed sleep as the engine, so the demo behaves like a real run
 // in a background tab (a real download is network time, not a timer).
+// Camera-style names, so the demo looks like a real library.
+function demoName(item) {
+  const d = new Date(item.taken);
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  const stamp = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}${p(d.getUTCMilliseconds(), 3)}`;
+  const n = Number(item.key.slice(4));
+  if (item.video) return `PXL_${stamp}.mp4`;
+  if (n % 11 === 0) return `Screenshot_${stamp.slice(0, 8)}-${stamp.slice(9, 15)}.png`;
+  if (n % 5 === 0) return `IMG_${p(1000 + (n % 9000), 4)}.HEIC`;
+  return `PXL_${stamp}.jpg`;
+}
+
 function wait(ms, signal) {
   return new Promise((resolve, reject) => {
     let aborted = false;

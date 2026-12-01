@@ -1,5 +1,6 @@
 import { Engine, PRESETS } from './engine.js';
 import * as store from './store.js';
+import { parseKeyText } from './keyparse.js';
 
 // ?demo=1 runs against a fake library so the dashboard can be tried without Google.
 const demo = new URLSearchParams(location.search).has('demo');
@@ -231,6 +232,9 @@ function renderDestForm() {
   $('destCard').classList.toggle('unset', !d.kind && !demo);
   $('destPick').hidden = !!d.kind;
   $('testRow').hidden = !d.kind;
+  const verified = !!engine.dest && engine.settings.verifiedDest === destId();
+  $('destOk').hidden = !verified;
+  $('destOwn').hidden = verified;
   $('keysNote').hidden = !(d.kind === 's3' || d.kind === 'azure');
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
   set('s3Bucket', d.s3.bucket); set('s3Key', d.s3.accessKeyId); set('s3Secret', d.s3.secretAccessKey);
@@ -241,7 +245,7 @@ function renderDestForm() {
   // First time on a kind with nothing filled in: open its guide.
   if (d.kind === 's3' && !d.s3.accessKeyId && !guideOpened.s3) { $('guideS3').open = true; guideOpened.s3 = true; }
   if (d.kind === 'azure' && !d.azure.sasUrl && !guideOpened.azure) { $('guideAzure').open = true; guideOpened.azure = true; }
-  const lock = demo || engine.phase === 'running' || engine.phase === 'scanning';
+  const lock = engine.phase === 'running' || engine.phase === 'scanning';
   for (const el of document.querySelectorAll('#destCard input, #destCard button:not(#copyPolicy)')) el.disabled = lock;
 }
 const guideOpened = {};
@@ -277,7 +281,77 @@ $('copyPolicy').onclick = async () => {
   setTimeout(() => { $('copyPolicy').textContent = 'Copy policy'; }, 1500);
 };
 
+// ---------- paste / drop a key ----------
+
+const dropMsg = (cls, text) => {
+  $('dropResult').className = `drop-result ${cls}`; $('dropResult').textContent = text;
+  $('dropBox').classList.toggle('good', cls === 'ok');
+  $('dropBox').classList.toggle('bad', cls === 'err');
+};
+
+async function useKeyText(text) {
+  const k = parseKeyText(text);
+  if (!k) { dropMsg('err', 'That doesn\'t look like an Azure SAS URL or an AWS access key. See "Where do I find these?" below.'); return; }
+  if (k.error) { engine.setSettings({ destination: { kind: k.kind } }); dropMsg('err', k.error); return; }
+  if (k.kind === 'azure') {
+    await engine.setSettings({ destination: { kind: 'azure', azure: { ...engine.settings.destination.azure, sasUrl: k.sasUrl } } });
+  } else {
+    const cur = engine.settings.destination.s3;
+    const patch = {};
+    if (k.accessKeyId) patch.accessKeyId = k.accessKeyId;
+    if (k.secretAccessKey) patch.secretAccessKey = k.secretAccessKey;
+    if (k.bucket) patch.bucket = k.bucket;
+    await engine.setSettings({ destination: { kind: 's3', s3: { ...cur, ...patch } } });
+  }
+  $('pasteKey').value = '';
+  renderDestForm();
+  const s3 = engine.settings.destination.s3;
+  if (k.kind === 's3' && !s3.secretAccessKey) { dropMsg('todo', 'Got the access key ID. Now paste the secret access key too (or drop the .csv).'); return; }
+  if (k.kind === 's3' && !s3.accessKeyId) { dropMsg('todo', 'Got the secret. Now paste the access key ID too (or drop the .csv).'); return; }
+  if (k.kind === 's3' && !s3.bucket) {
+    dropMsg('todo', `Got your AWS key${k.fromCsv ? ' from the .csv' : ''}. Now type your bucket name below.`);
+    $('s3Bucket').focus();
+    return;
+  }
+  dropMsg('', `Got your ${k.kind === 'azure' ? 'Azure SAS URL' : 'AWS key'}. Testing…`);
+  await runTest();
+  const ok = $('testResult').classList.contains('ok');
+  dropMsg(ok ? 'ok' : 'err', ok ? '✓ Connected. You can press Start backup.' : 'Saved, but the test failed: see the message below.');
+}
+
+$('pasteKey').addEventListener('paste', (e) => {
+  const text = e.clipboardData?.getData('text');
+  if (text) { e.preventDefault(); useKeyText(text); }
+});
+$('pasteKey').addEventListener('change', (e) => { if (e.target.value.trim()) useKeyText(e.target.value); });
+const readFile = (f) => f.text().then(useKeyText).catch((err) => dropMsg('err', `Couldn't read that file (${err.message}).`));
+$('pickFile').onclick = () => $('keyFile').click();
+$('keyFile').onchange = (e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; };
+for (const ev of ['dragenter', 'dragover']) $('dropBox').addEventListener(ev, (e) => { e.preventDefault(); $('dropBox').classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) $('dropBox').addEventListener(ev, () => $('dropBox').classList.remove('over'));
+$('dropBox').addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f) readFile(f);
+  else { const t = e.dataTransfer?.getData('text'); if (t) useKeyText(t); }
+});
+// Bucket typed after dropping the AWS key: test right away.
+$('s3Bucket').addEventListener('change', () => {
+  const s3 = engine.settings.destination.s3;
+  if (!testing && engine.settings.destination.kind === 's3' && s3.accessKeyId && s3.secretAccessKey && $('s3Bucket').value.trim()) setTimeout(() => $('btnTest').click(), 50);
+});
+
+const destId = () => (engine.dest ? `${engine.settings.destination.kind}:${engine.dest.label()}` : null);
+
+async function runTest() { return $('btnTest').onclick(); }
+
+let testing = false;
 $('btnTest').onclick = async () => {
+  if (testing) return;
+  testing = true;
+  try { await testDestination(); } finally { testing = false; }
+};
+async function testDestination() {
   // Save whatever is typed before testing.
   for (const id of ['s3Bucket', 's3Key', 's3Secret', 's3Region', 's3Prefix', 'azSas', 'azPrefix', 'localUrl']) $(id).dispatchEvent(new Event('change'));
   const out = $('testResult');
@@ -289,10 +363,13 @@ $('btnTest').onclick = async () => {
     const r = await d.test(AbortSignal.timeout(30_000));
     out.className = 'test-result ok'; out.textContent = `✓ ${r.message}`;
     if (r.region && !engine.settings.destination.s3.region) saveDest('s3', { region: r.region });
+    await engine.setSettings({ verifiedDest: destId() });
+    if ($('dropResult').textContent) dropMsg('ok', '✓ Connected. You can press Start backup.');
     engine.addLog(`Destination test passed: ${r.message}`);
     refreshDest();
   } catch (e) {
     out.className = 'test-result err'; out.textContent = `✗ ${e.message}`;
+    if ($('dropResult').textContent) dropMsg('err', 'Saved, but the connection test failed: see the reason below.');
   } finally {
     $('btnTest').disabled = demo;
   }

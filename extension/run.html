@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photos Backup</title>
+<link rel="icon" href="icons/icon-32.png">
 <link rel="stylesheet" href="run.css">
 <link rel="stylesheet" href="timeline.css">
 </head>
 <body>
 <header class="top">
   <div class="brand">
-    <span class="logo" aria-hidden="true"></span>
+    <img class="logo-img" src="icons/icon-48.png" alt="" width="30" height="30">
     <div class="brand-text">
       <h1>Photos Backup</h1>
       <span class="sub">Google Photos → storage you own</span>
@@ -93,13 +94,23 @@
 
   <div class="side">
   <section class="card dest-card" id="destCard">
-    <div class="card-head"><h2>Back up to</h2><span class="hint">your own storage, your own keys</span></div>
+    <div class="card-head"><h2>Back up to</h2><span id="destOk" class="dest-ok" hidden>✓ Connected</span><span id="destOwn" class="hint">your own storage, your own keys</span></div>
     <div class="seg seg3" role="radiogroup" id="destKinds" aria-label="Back up to">
       <button type="button" data-kind="s3" role="radio">AWS S3</button>
       <button type="button" data-kind="azure" role="radio">Azure</button>
       <button type="button" data-kind="local" role="radio">This PC</button>
     </div>
-    <p class="hint" id="destPick">Pick where your copies go.</p>
+    <p class="hint" id="destPick">Pick where your copies go, or paste your key below.</p>
+
+    <div class="drop" id="dropBox">
+      <label class="drop-label" for="pasteKey">Paste or drop your key here</label>
+      <textarea id="pasteKey" rows="2" spellcheck="false" autocomplete="off" placeholder="Azure Blob SAS URL, or AWS access key ID and secret"></textarea>
+      <div class="drop-foot">
+        <span class="hint">or drop the access-key <b>.csv</b> AWS gave you · <button type="button" class="link-btn" id="pickFile">choose file</button></span>
+        <input type="file" id="keyFile" accept=".csv,text/csv,text/plain" hidden>
+      </div>
+      <p id="dropResult" class="drop-result" role="status"></p>
+    </div>
 
     <div class="dest-form" data-form="s3" hidden>
       <details class="guide" id="guideS3">
@@ -111,7 +122,7 @@
             <div class="policy"><pre id="s3Policy"></pre><button type="button" class="btn small" id="copyPolicy">Copy policy</button></div>
           </li>
           <li><b>Create the key.</b> On the user → <i>Security credentials</i> → <i>Create access key</i> → <i>Application running outside AWS</i> → create. Copy the <b>Access key ID</b> and the <b>Secret access key</b> (the secret is shown only once).</li>
-          <li>Paste them below and press <b>Test connection</b>. The region is found automatically.</li>
+          <li>Drop the <b>.csv</b> file into the box above (or paste the two keys), type your bucket name, and it tests by itself. The region is found automatically.</li>
         </ol>
       </details>
       <label class="field stacked"><span class="fname">Bucket name</span><input id="s3Bucket" spellcheck="false" autocomplete="off" placeholder="yourname-photos-backup"></label>
@@ -125,12 +136,17 @@
 
     <div class="dest-form" data-form="azure" hidden>
       <details class="guide" id="guideAzure">
-        <summary>Where do I find this? <span class="hint">about 5 minutes</span></summary>
+        <summary>Where do I find this? <span class="hint">2 to 5 minutes</span></summary>
+        <div class="quick">
+          <b>Quickest:</b> <a class="btn small primary-link" href="https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fogamaniuk%2Fgoogle-photos-backup%2Fmain%2Fdeploy%2Fazure.json" target="_blank" rel="noopener">Deploy to Azure</a>
+          <span class="hint">creates a private storage account and container for you. When it finishes, open <i>Outputs</i>, copy <b>blobSasUrl</b> and paste it above.</span>
+        </div>
+        <p class="hint or">Or set it up by hand:</p>
         <ol>
           <li><b>Storage account.</b> <a href="https://portal.azure.com/#create/Microsoft.StorageAccount" target="_blank" rel="noopener">Create a storage account</a> (or use an existing one): any name, a region near you, <i>Standard</i> performance.</li>
           <li><b>Container.</b> Open the account → <i>Data storage</i> → <i>Containers</i> → <i>+ Container</i>. Name it <code>photos-backup</code>, access level <i>Private</i>.</li>
           <li><b>SAS URL.</b> Click the container → <i>Settings</i> → <i>Shared access tokens</i>. Tick <b>Read, Add, Create, Write, List</b>. Set <b>Expiry</b> a year from today. Press <i>Generate SAS token and URL</i> and copy the <b>Blob SAS URL</b> (the second box).</li>
-          <li>Paste it below and press <b>Test connection</b>.</li>
+          <li>Paste it into the box above. It fills in and tests by itself.</li>
         </ol>
         <p class="hint">If generating fails with "key based authentication is not permitted": on the storage account open <i>Settings → Configuration</i>, set <i>Allow storage account key access</i> to Enabled, save, and try again.</p>
       </details>
