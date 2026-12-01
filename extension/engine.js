@@ -1,6 +1,7 @@
 // Backup engine: scan the library into the browser's memory, then copy items
 // with N parallel workers, pausable at any moment, with live speed and ETA.
 import * as store from './store.js';
+import { makeDestination, isConfigured, shortKey, DEFAULT_DESTINATION } from './destinations.js';
 
 export const PRESETS = {
   gentle: { parallel: 1, delayMs: 1500, maxPerHour: 1500 },
@@ -10,8 +11,18 @@ export const PRESETS = {
 export const DEFAULT_SETTINGS = {
   preset: 'normal', ...PRESETS.normal,
   includeVideos: true,
-  destination: 'http://127.0.0.1:8787',
+  destination: DEFAULT_DESTINATION,
 };
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+// Settings saved by older versions kept the destination as a receiver URL.
+function withDestination(saved) {
+  const d = saved?.destination;
+  const base = clone(DEFAULT_DESTINATION);
+  if (typeof d === 'string') return { ...base, kind: 'local', local: { url: d } };
+  if (!d) return base;
+  return { ...base, ...d, local: { ...base.local, ...d.local }, s3: { ...base.s3, ...d.s3 }, azure: { ...base.azure, ...d.azure } };
+}
 const MAX_ATTEMPTS = 3;
 const WINDOW_MS = 90_000; // rolling window for the live speed
 const GUESS = { photo: 2.5e6, video: 35e6 }; // average sizes until measured
@@ -38,7 +49,7 @@ export class Engine extends EventTarget {
 
   async init() {
     const saved = await settingsStorage.get(this.settingsKey);
-    if (saved) this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    this.settings = { ...DEFAULT_SETTINGS, ...(saved || {}), destination: withDestination(saved) };
     this.meta = await store.getMeta();
     this.log = this.meta.log || [];
     for (const it of await store.allItems()) {
@@ -59,8 +70,8 @@ export class Engine extends EventTarget {
 
   emit(kind = 'change') { this.dispatchEvent(new Event(kind)); }
 
-  addLog(text, level = 'info', key) {
-    this.log.unshift({ t: Date.now(), text, level, ...(key ? { key } : {}) });
+  addLog(text, level = 'info', key, extra) {
+    this.log.unshift({ t: Date.now(), text, level, ...(key ? { key } : {}), ...(extra || {}) });
     if (this.log.length > 200) this.log.length = 200;
     this.emit('log');
   }
@@ -82,7 +93,15 @@ export class Engine extends EventTarget {
     await this.saveMeta();
   }
 
+  // The destination client for the current settings (rebuilt when they change).
+  get dest() {
+    const sig = JSON.stringify(this.settings.destination);
+    if (this._destSig !== sig) { this._destSig = sig; this._dest = isConfigured(this.settings.destination) ? makeDestination(this.settings.destination) : null; }
+    return this._dest;
+  }
+
   async setSettings(patch) {
+    if (patch.destination) patch = { ...patch, destination: withDestination({ destination: { ...this.settings.destination, ...patch.destination } }) };
     this.settings = { ...this.settings, ...patch };
     if (patch.preset && PRESETS[patch.preset]) Object.assign(this.settings, PRESETS[patch.preset]);
     await settingsStorage.set(this.settingsKey, this.settings);
@@ -250,20 +269,20 @@ export class Engine extends EventTarget {
   // already holds are marked done, so a fresh browser, a reinstalled extension
   // or cleared browser data doesn't download everything again.
   async reconcile() {
-    if (this.src.simulatedUpload) return 0; // demo: nothing is stored anywhere
+    if (this.src.simulatedUpload || !this.dest) return 0; // demo: nothing is stored anywhere
     let have;
     try {
-      const r = await fetch(`${this.settings.destination.replace(/\/$/, '')}/have?full=1`, { signal: AbortSignal.timeout(15_000) });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      have = new Map((await r.json()).map((h) => [h.key, h.size]));
+      have = await this.dest.have(AbortSignal.timeout(120_000));
     } catch (e) {
       this.addLog(`Couldn't read what the destination already has (${e.message}).`, 'error');
+      if (e.fatal) throw e;
       return 0;
     }
     const marked = [];
     for (const it of this.items.values()) {
-      if (it.status !== 'done' && have.has(it.key)) {
-        it.status = 'done'; it.bytes = have.get(it.key) || it.bytes || 0; it.fromDestination = true;
+      const size = have.get(shortKey(it.key));
+      if (it.status !== 'done' && size != null) {
+        it.status = 'done'; it.bytes = size || it.bytes || 0; it.fromDestination = true;
         delete it.error;
         marked.push(it);
       }
@@ -277,6 +296,11 @@ export class Engine extends EventTarget {
   }
 
   async start() {
+    if (!this.src.simulatedUpload && !this.dest) {
+      this.note = 'Choose where to back up first (Settings → Back up to), then press Start.';
+      this.emit();
+      return;
+    }
     if (!this.meta.scanComplete) { const ok = await this.scan(); if (!ok) return; }
     await this.resume();
   }
@@ -289,8 +313,15 @@ export class Engine extends EventTarget {
     } catch (e) {
       this.note = e.message; this.addLog(e.message, 'error'); this.emit(); return;
     }
+    if (!this.src.simulatedUpload && !this.dest) {
+      this.note = 'Choose where to back up first (Settings → Back up to), then press Start.';
+      this.emit();
+      return;
+    }
     this.failStreak = 0; this.runOk = 0;
-    await this.reconcile();
+    try { await this.reconcile(); } catch (e) {
+      this.note = `Can't use the destination: ${e.message}`; this.emit(); return;
+    }
     this.queue = [...this.items.values()]
       .filter((it) => it.status === 'pending' && this.wanted(it))
       .sort((a, b) => (b.taken || 0) - (a.taken || 0)); // newest first
@@ -386,7 +417,7 @@ export class Engine extends EventTarget {
         it.url = await this.src.freshUrl(it.key); // link expired: ask for a new one, once
         got = await this.src.download(it, ctl.signal);
       }
-      await this.upload(it, got, ctl.signal);
+      const saved = await this.upload(it, got, ctl.signal);
       it.status = 'done';
       it.bytes = got.size ?? got.blob.size;
       it.type = got.type;
@@ -395,6 +426,8 @@ export class Engine extends EventTarget {
       this.recent.push({ t: Date.now(), bytes: it.bytes });
       this.failStreak = 0; this.runOk++;
       this.dropResolvedErrors(it.key);
+      this.dest?.noteUploaded?.(it.bytes);
+      this.addLog(`Saved ${got.name}`, 'saved', null, { loc: saved?.display || null, open: saved?.open || null });
     } catch (e) {
       if (ctl.signal.aborted) {
         it.status = 'pending'; // paused mid-copy: will be redone
@@ -419,34 +452,25 @@ export class Engine extends EventTarget {
     }
   }
 
+  // Store one file at the destination. Network blips retry for ~15 s; wrong
+  // keys, missing permissions or a full disk pause the run with the reason.
   async upload(it, got, signal) {
-    if (this.src.simulatedUpload) return this.src.simulatedUpload(it, got, signal);
-    const d = it.taken ? new Date(it.taken) : null;
-    const dir = d ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}` : 'unknown';
-    const qs = new URLSearchParams({
-      key: it.key, name: got.name, dir,
-      meta: JSON.stringify({ taken: it.taken, w: it.w, h: it.h, video: it.video, live: it.live, type: got.type }),
-    });
-    // A receiver restart or a network blip shouldn't stop the run: retry for
-    // about 15 s before pausing.
-    let r;
+    if (this.src.simulatedUpload) {
+      await this.src.simulatedUpload(it, got, signal);
+      return { display: `demo/${got.name}`, open: null };
+    }
     for (let attempt = 0; ; attempt++) {
       try {
-        r = await fetch(`${this.settings.destination.replace(/\/$/, '')}/item?${qs}`, { method: 'PUT', body: got.blob, signal });
-        break;
+        return await this.dest.put(it, got, signal);
       } catch (e) {
         if (signal.aborted) throw e;
-        if (attempt < 5) { await sleep(1000 * 2 ** Math.min(attempt, 3)); continue; }
-        const err = new Error(`can't reach the destination ${this.settings.destination}`);
-        await this.pause('Destination unreachable. Start the receiver (node receiver/server.mjs), then Resume.');
-        throw err;
+        if (e.retry && attempt < 5) { await sleep(1000 * 2 ** Math.min(attempt, 3)); continue; }
+        if (e.full) await this.pause('Paused: the backup drive is almost full. Free up space or choose a bigger drive, then Resume.');
+        else if (e.fatal) await this.pause(`Paused: the destination refused the upload. ${e.message}`);
+        else if (e.retry) await this.pause(`Paused: can't reach the destination (${e.message}). Check it, then Resume.`);
+        throw e;
       }
     }
-    if (r.status === 507) {
-      await this.pause('Paused: the backup drive is almost full. Free up space or choose a bigger drive, then Resume.');
-      throw new Error('destination disk is full');
-    }
-    if (!r.ok) throw new Error(`destination answered HTTP ${r.status}`);
   }
 
   // An item that succeeds after earlier errors: its old error lines go away.

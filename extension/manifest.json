@@ -1,19 +1,38 @@
 {
   "manifest_version": 3,
   "name": "Google Photos Backup (POC)",
-  "version": "0.3.0",
-  "description": "Copies your Google Photos originals to storage you own. Proof of concept: writes to a local receiver.",
-  "permissions": ["storage", "unlimitedStorage", "tabs"],
+  "version": "0.4.0",
+  "description": "Copies your Google Photos originals to storage you own: your AWS S3 bucket, Azure container, or this computer.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "tabs"
+  ],
   "host_permissions": [
     "https://photos.google.com/*",
     "https://*.googleusercontent.com/*",
     "https://*.usercontent.google.com/*",
     "https://lh3.google.com/*",
-    "http://127.0.0.1:8787/*"
+    "https://*.amazonaws.com/*",
+    "https://*.blob.core.windows.net/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
-    { "matches": ["https://photos.google.com/*"], "js": ["content.js"], "run_at": "document_idle" }
+    {
+      "matches": [
+        "https://photos.google.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
-  "action": { "default_title": "Google Photos Backup" }
+  "action": {
+    "default_title": "Google Photos Backup"
+  }
 }

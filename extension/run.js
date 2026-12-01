@@ -140,18 +140,17 @@ function renderScan(sp) {
   $('elapsedSub').textContent = 'scanning';
 }
 
-// ---------- destination folder ----------
+// ---------- destination: where the files are ----------
 
-let destInfo = null; // what the receiver reports: folder, files, bytes, free space
+let destInfo = null; // { title, path, files, bytes, free?, layout, consoleUrl? }
 let destError = null;
-const destUrl = () => engine.settings.destination.replace(/\/$/, '');
 
 async function refreshDest() {
   if (demo) { renderDest(); return; }
+  const d = engine.dest;
+  if (!d) { destInfo = null; destError = null; renderDest(); return; }
   try {
-    const r = await fetch(`${destUrl()}/info`, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    destInfo = await r.json(); destError = null;
+    destInfo = await d.info(AbortSignal.timeout(60_000)); destError = null;
   } catch (e) {
     destInfo = null; destError = e.message;
   }
@@ -160,21 +159,37 @@ async function refreshDest() {
 
 function renderDest() {
   const box = $('destBox');
+  const kind = engine.settings.destination.kind;
+  $('btnOpen').textContent = kind === 's3' ? 'Open in AWS' : kind === 'azure' ? 'Open Azure portal' : 'Open folder';
   if (demo) {
     $('destPath').textContent = 'Demo mode: nothing is saved';
-    $('destSub').textContent = 'In a real run this shows the folder your photos are copied to.';
+    $('destSub').className = 'hint';
+    $('destSub').textContent = 'In a real run this shows where your photos are copied to.';
+    $('btnOpen').disabled = $('btnCopy').disabled = true;
+    return;
+  }
+  if (!engine.dest) {
+    box.classList.add('down');
+    const names = { s3: 'AWS S3', azure: 'Azure', local: 'this PC' };
+    $('destPath').textContent = kind ? `${names[kind]}: not set up yet` : 'Not chosen yet';
+    $('destSub').className = 'hint low';
+    $('destSub').textContent = kind
+      ? `Fill in the ${names[kind]} details in "Back up to", then press Test connection.`
+      : 'Choose AWS S3, Azure or this PC in "Back up to".';
     $('btnOpen').disabled = $('btnCopy').disabled = true;
     return;
   }
   box.classList.toggle('down', !destInfo);
   $('btnOpen').disabled = $('btnCopy').disabled = !destInfo;
   if (!destInfo) {
-    $('destPath').textContent = engine.settings.destination;
+    $('destPath').textContent = engine.dest.label();
     $('destSub').className = 'hint low';
-    $('destSub').textContent = `Can't reach the receiver (${destError || 'not checked yet'}). Start it with: node receiver/server.mjs`;
+    $('destSub').textContent = kind === 'local'
+      ? `Can't reach the receiver (${destError || 'not checked yet'}). Start it with: node receiver/server.mjs`
+      : `Can't read the destination: ${destError || 'not checked yet'}`;
     return;
   }
-  $('destPath').textContent = destInfo.root;
+  $('destPath').textContent = destInfo.path;
   const c = engine.counts();
   const left = engine.eta(c).remainingBytes;
   const parts = [`${nf.format(destInfo.files)} files, ${fmtBytes(destInfo.bytes)} there`, destInfo.layout];
@@ -184,15 +199,103 @@ function renderDest() {
     if (left && destInfo.free < left * 1.05) { low = true; parts.push(`about ${fmtBytes(left)} still to copy: not enough space`); }
   }
   $('destSub').className = low ? 'hint low' : 'hint';
-  $('destSub').textContent = parts.join(' · ');
+  $('destSub').textContent = parts.filter(Boolean).join(' · ');
 }
 
-$('btnOpen').onclick = () => fetch(`${destUrl()}/open`, { method: 'POST' }).catch(() => {});
+$('btnOpen').onclick = () => {
+  if (!destInfo) return;
+  if (destInfo.consoleUrl) window.open(destInfo.consoleUrl, '_blank', 'noopener');
+  else engine.dest?.open(null);
+};
 $('btnCopy').onclick = async () => {
   if (!destInfo) return;
-  try { await navigator.clipboard.writeText(destInfo.root); $('btnCopy').textContent = 'Copied'; }
+  try { await navigator.clipboard.writeText(destInfo.path); $('btnCopy').textContent = 'Copied'; }
   catch { $('btnCopy').textContent = 'Copy failed'; }
   setTimeout(() => { $('btnCopy').textContent = 'Copy path'; }, 1500);
+};
+
+// ---------- "Back up to" card ----------
+
+const s3Policy = (bucket) => JSON.stringify({
+  Version: '2012-10-17',
+  Statement: [
+    { Effect: 'Allow', Action: ['s3:ListBucket', 's3:GetBucketLocation'], Resource: `arn:aws:s3:::${bucket}` },
+    { Effect: 'Allow', Action: ['s3:PutObject', 's3:GetObject'], Resource: `arn:aws:s3:::${bucket}/*` },
+  ],
+}, null, 2);
+
+function renderDestForm() {
+  const d = engine.settings.destination;
+  for (const b of document.querySelectorAll('#destKinds button')) b.setAttribute('aria-checked', String(b.dataset.kind === d.kind));
+  for (const f of document.querySelectorAll('.dest-form')) f.hidden = f.dataset.form !== d.kind;
+  $('destCard').classList.toggle('unset', !d.kind && !demo);
+  $('destPick').hidden = !!d.kind;
+  $('testRow').hidden = !d.kind;
+  $('keysNote').hidden = !(d.kind === 's3' || d.kind === 'azure');
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
+  set('s3Bucket', d.s3.bucket); set('s3Key', d.s3.accessKeyId); set('s3Secret', d.s3.secretAccessKey);
+  set('s3Region', d.s3.region); set('s3Prefix', d.s3.prefix);
+  set('azSas', d.azure.sasUrl); set('azPrefix', d.azure.prefix);
+  set('localUrl', d.local.url);
+  $('s3Policy').textContent = s3Policy(d.s3.bucket.trim() || 'YOUR-BUCKET-NAME');
+  // First time on a kind with nothing filled in: open its guide.
+  if (d.kind === 's3' && !d.s3.accessKeyId && !guideOpened.s3) { $('guideS3').open = true; guideOpened.s3 = true; }
+  if (d.kind === 'azure' && !d.azure.sasUrl && !guideOpened.azure) { $('guideAzure').open = true; guideOpened.azure = true; }
+  const lock = demo || engine.phase === 'running' || engine.phase === 'scanning';
+  for (const el of document.querySelectorAll('#destCard input, #destCard button:not(#copyPolicy)')) el.disabled = lock;
+}
+const guideOpened = {};
+
+const saveDest = (kind, patch) => {
+  const cur = engine.settings.destination;
+  engine.setSettings({ destination: { [kind]: { ...cur[kind], ...patch } } });
+  setTimeout(refreshDest, 50);
+};
+for (const b of document.querySelectorAll('#destKinds button')) {
+  b.onclick = () => {
+    engine.setSettings({ destination: { kind: b.dataset.kind } });
+    $('testResult').textContent = ''; $('testResult').className = 'test-result';
+    setTimeout(refreshDest, 50);
+  };
+}
+const bind = (id, kind, field) => {
+  $(id).onchange = (e) => {
+    if ((engine.settings.destination[kind][field] ?? '') === e.target.value.trim()) return;
+    saveDest(kind, { [field]: e.target.value.trim() });
+    $('testResult').textContent = ''; $('testResult').className = 'test-result';
+  };
+};
+bind('s3Bucket', 's3', 'bucket'); bind('s3Key', 's3', 'accessKeyId'); bind('s3Secret', 's3', 'secretAccessKey');
+bind('s3Region', 's3', 'region'); bind('s3Prefix', 's3', 'prefix');
+bind('azSas', 'azure', 'sasUrl'); bind('azPrefix', 'azure', 'prefix');
+bind('localUrl', 'local', 'url');
+$('s3Bucket').oninput = (e) => { $('s3Policy').textContent = s3Policy(e.target.value.trim() || 'YOUR-BUCKET-NAME'); };
+
+$('copyPolicy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('s3Policy').textContent); $('copyPolicy').textContent = 'Copied'; }
+  catch { $('copyPolicy').textContent = 'Copy failed'; }
+  setTimeout(() => { $('copyPolicy').textContent = 'Copy policy'; }, 1500);
+};
+
+$('btnTest').onclick = async () => {
+  // Save whatever is typed before testing.
+  for (const id of ['s3Bucket', 's3Key', 's3Secret', 's3Region', 's3Prefix', 'azSas', 'azPrefix', 'localUrl']) $(id).dispatchEvent(new Event('change'));
+  const out = $('testResult');
+  const d = engine.dest;
+  if (!d) { out.className = 'test-result err'; out.textContent = 'Fill in the fields above first.'; return; }
+  out.className = 'test-result'; out.textContent = 'Testing…';
+  $('btnTest').disabled = true;
+  try {
+    const r = await d.test(AbortSignal.timeout(30_000));
+    out.className = 'test-result ok'; out.textContent = `✓ ${r.message}`;
+    if (r.region && !engine.settings.destination.s3.region) saveDest('s3', { region: r.region });
+    engine.addLog(`Destination test passed: ${r.message}`);
+    refreshDest();
+  } catch (e) {
+    out.className = 'test-result err'; out.textContent = `✗ ${e.message}`;
+  } finally {
+    $('btnTest').disabled = demo;
+  }
 };
 
 // "will retry" lines from before the latest run start are history: the item
@@ -237,8 +340,7 @@ function renderSettings() {
   $('delay').value = s.delayMs; $('delayOut').textContent = s.delayMs >= 1000 ? `${(s.delayMs / 1000).toFixed(1)} s` : `${s.delayMs} ms`;
   if (document.activeElement !== $('maxPerHour')) $('maxPerHour').value = s.maxPerHour;
   $('includeVideos').checked = s.includeVideos;
-  if (document.activeElement !== $('destination')) $('destination').value = s.destination;
-  $('destination').disabled = demo;
+  renderDestForm();
 }
 
 function renderLog() {
@@ -251,6 +353,18 @@ function renderLog() {
     t.textContent = new Date(e.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     const s = document.createElement('span');
     s.textContent = e.text;
+    if (e.loc) {
+      // Each saved file: where it went, clickable to reveal it.
+      const a = document.createElement('button');
+      a.type = 'button';
+      a.className = 'loc' + (e.open ? '' : ' plain');
+      a.textContent = e.loc;
+      if (e.open) {
+        a.title = e.open.kind === 'local' ? 'Show in folder' : 'Open in the AWS console';
+        a.onclick = () => (e.open.kind === 'url' ? window.open(e.open.url, '_blank', 'noopener') : engine.dest?.open(e.open));
+      }
+      s.append(document.createElement('br'), a);
+    }
     li.append(t, s);
     return li;
   }));
@@ -286,7 +400,6 @@ $('parallel').oninput = (e) => engine.setSettings({ parallel: +e.target.value, p
 $('delay').oninput = (e) => engine.setSettings({ delayMs: +e.target.value, preset: 'custom' });
 $('maxPerHour').onchange = (e) => engine.setSettings({ maxPerHour: Math.max(0, +e.target.value || 0), preset: 'custom' });
 $('includeVideos').onchange = (e) => engine.setSettings({ includeVideos: e.target.checked });
-$('destination').onchange = (e) => engine.setSettings({ destination: e.target.value.trim() });
 
 // Leaving mid-run: warn, and the engine's saved state lets Resume pick it up.
 addEventListener('beforeunload', (e) => {
@@ -299,8 +412,32 @@ renderSettings();
 renderLog();
 render();
 refreshDest();
-setInterval(refreshDest, 20_000);
-$('destination').addEventListener('change', () => setTimeout(refreshDest, 100));
+setInterval(() => { if (engine.settings.destination.kind === 'local' || !destInfo) refreshDest(); else renderDest(); }, 20_000);
+
+// ---------- tabs ----------
+let timeline = null; // timeline.js, loaded on first visit to the tab
+async function showTab(which) {
+  const dates = which === 'dates';
+  $('tabOverview').setAttribute('aria-selected', String(!dates));
+  $('tabDates').setAttribute('aria-selected', String(dates));
+  $('viewOverview').hidden = dates;
+  $('viewDates').hidden = !dates;
+  try { localStorage.setItem('tab', which); } catch { /* ignore */ }
+  if (dates) await renderDates();
+}
+async function renderDates() {
+  if ($('viewDates').hidden) return;
+  try {
+    timeline ??= await import('./timeline.js');
+    timeline.renderTimeline($('timeline'), engine.items.values(), {});
+  } catch (e) {
+    $('timeline').textContent = `This view isn't available yet (${e.message}).`;
+  }
+}
+$('tabOverview').onclick = () => showTab('overview');
+$('tabDates').onclick = () => showTab('dates');
+setInterval(renderDates, 2000);
+try { if (localStorage.getItem('tab') === 'dates') showTab('dates'); } catch { /* ignore */ }
 
 if (!demo) {
   source.session().then(

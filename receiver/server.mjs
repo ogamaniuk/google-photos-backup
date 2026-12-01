@@ -53,9 +53,16 @@ function info() {
   return { root, layout: 'one folder per month (YYYY-MM), original file names', files, bytes, free, disk, platform: process.platform };
 }
 
-function openFolder() {
-  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [root]]
-    : process.platform === 'darwin' ? ['open', [root]] : ['xdg-open', [root]];
+// Open the backup folder, or reveal one stored file (selected in Explorer /
+// Finder). Only paths inside the backup folder are accepted.
+function openFolder(rel) {
+  let target = root, select = false;
+  if (rel) {
+    const p = path.resolve(root, rel);
+    if (p.startsWith(root + path.sep) && fs.existsSync(p)) { target = p; select = true; }
+  }
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', select ? [`/select,${target}`] : [target]]
+    : process.platform === 'darwin' ? ['open', select ? ['-R', target] : [target]] : ['xdg-open', [select ? path.dirname(target) : target]];
   spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
 }
 
@@ -91,7 +98,7 @@ http.createServer(async (req, res) => {
       stats.files++; stats.bytes += size;
       fs.appendFileSync(indexFile, JSON.stringify({ key, file: path.relative(root, file), size, at: new Date().toISOString(), meta: url.searchParams.get('meta') }) + '\n');
       res.setHeader('content-type', 'application/json');
-      return res.end(JSON.stringify({ ok: true, size }));
+      return res.end(JSON.stringify({ ok: true, size, file: path.relative(root, file), path: file }));
     }
     if (req.method === 'GET' && url.pathname === '/have') {
       // What is already stored, so a rerun (even from a fresh browser) skips it.
@@ -153,7 +160,7 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify(info()));
     }
     if (req.method === 'POST' && url.pathname === '/open') {
-      openFolder();
+      openFolder(url.searchParams.get('file'));
       return res.end('ok');
     }
     if (req.method === 'GET' && url.pathname === '/stats') {

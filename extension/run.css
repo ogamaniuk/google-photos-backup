@@ -73,12 +73,12 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
   .grid {
     grid-template-columns: minmax(0, 1fr) 340px;
     grid-template-areas: "main settings" "activity settings";
+    grid-template-rows: auto 1fr;
     align-items: start;
   }
-  .settings { position: sticky; top: 16px; }
 }
 .main { grid-area: main; }
-.settings { grid-area: settings; }
+.side { grid-area: settings; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .activity { grid-area: activity; }
 .card {
   background: var(--card); border: 1px solid var(--line); border-radius: 12px;
@@ -186,7 +186,7 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .fname { font-weight: 600; font-size: 13.5px; }
 .field output { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 50px; text-align: right; }
 .field input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
-.field input[type="number"], .field input[type="url"] {
+.field input:not([type="range"]):not([type="checkbox"]) {
   font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); width: 100%; min-width: 0;
 }
@@ -209,3 +209,56 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .log li.run-start { border-bottom: 2px solid var(--accent-soft); }
 .log li.run-start span { font-weight: 600; }
 .log .empty { display: block; color: var(--muted); border: 0; }
+
+/* ---------- tabs ---------- */
+.tabs {
+  display: flex; gap: 4px; padding: 0 clamp(16px, 2.5vw, 28px); background: var(--card);
+  border-bottom: 1px solid var(--line); overflow-x: auto;
+}
+.tabs button {
+  font: inherit; font-weight: 600; font-size: 14px; padding: 10px 14px; border: 0; background: none;
+  color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
+}
+.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.view-dates { padding: 16px clamp(16px, 2.5vw, 28px) 28px; max-width: 1360px; margin: 0 auto; }
+.view-dates[hidden], .grid[hidden] { display: none; }
+
+/* ---------- destination card ---------- */
+.seg.seg3 { grid-template-columns: repeat(3, 1fr); }
+.dest-card .seg { margin-bottom: 8px; }
+#destPick { margin: 0 0 10px; }
+.dest-card.unset { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dest-form[hidden] { display: none; }
+.dest-form .field.stacked { margin-bottom: 10px; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.guide {
+  margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg);
+}
+.guide summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.guide summary .hint { font-weight: 400; margin-left: 4px; }
+.guide ol { margin: 10px 0 4px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+.guide a { color: var(--accent); font-weight: 600; }
+.guide code, .dest-form code { font-size: 12.5px; background: var(--card); border: 1px solid var(--line); padding: 0 4px; border-radius: 4px; }
+.policy { position: relative; margin-top: 6px; }
+.policy pre {
+  margin: 0; padding: 8px 10px; max-height: 150px; overflow: auto; font-size: 11.5px; line-height: 1.35;
+  background: var(--card); border: 1px solid var(--line); border-radius: 7px;
+}
+.policy .btn { margin-top: 6px; }
+.btn.small { font-size: 13px; padding: 4px 10px; }
+.test-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.test-result { font-size: 13.5px; }
+.test-result.ok { color: var(--ok); font-weight: 600; }
+.test-result.err { color: var(--err); font-weight: 600; }
+.keys-note { margin: 10px 0 0; }
+
+/* ---------- saved-file lines in the activity log ---------- */
+.log li.saved span { color: var(--muted); }
+.log .loc {
+  font: 12.5px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--accent);
+  background: none; border: 0; padding: 0; cursor: pointer; text-align: left; overflow-wrap: anywhere;
+}
+.log .loc:hover { text-decoration: underline; }
+.log .loc.plain { color: var(--muted); cursor: default; }
+.log .loc.plain:hover { text-decoration: none; }

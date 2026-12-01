@@ -1,0 +1,144 @@
+/* Progress by date (timeline.js). Uses the dashboard's colour tokens from run.css:
+   --card --text --muted --line --accent --accent-soft --ok --err --track. */
+
+.tl {
+  container: tl / inline-size;
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+.tl [hidden] { display: none !important; }
+
+.tl-summary { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; line-height: 1.45; }
+.tl-summary .tl-s-done { color: var(--ok); }
+.tl-summary .tl-s-partial, .tl-summary .tl-s-now { color: var(--accent); }
+.tl-summary .tl-s-todo { color: var(--muted); }
+.tl-summary .tl-s-failed { color: var(--err); }
+.tl-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
+
+/* ---------- legend ---------- */
+.tl-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+  margin: 0 0 14px; font-size: 13px; color: var(--muted);
+}
+.tl-lg { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tl-lg-hint { margin-left: auto; }
+@container tl (max-width: 559px) { .tl-lg-hint { margin-left: 0; } }
+.tl-sw { position: relative; width: 14px; height: 14px; border-radius: 3px; flex: none; overflow: hidden; }
+.tl-sw-todo { background: var(--track); }
+.tl-sw-partial { background: var(--track); }
+.tl-sw-partial > span { position: absolute; inset: 50% 0 0 0; background: var(--accent); }
+.tl-sw-done { background: var(--ok); }
+.tl-sw-failed { width: 9px; height: 9px; border-radius: 50%; background: var(--err); margin: 0 2px; }
+.tl-sw-empty { border: 1.5px dashed var(--line); }
+
+/* ---------- grid ---------- */
+.tl-grid { display: flex; flex-direction: column; gap: 6px; }
+.tl-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.tl-cells { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+
+/* Month names stay visible while scrolling a long library. */
+.tl-head {
+  position: sticky; top: 0; z-index: 1; background: var(--card);
+  padding: 2px 0 4px; border-bottom: 1px solid var(--line); margin-bottom: 2px;
+}
+.tl-head .tl-yhead { display: none; }
+.tl-mname { text-align: center; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.tl-long { display: none; }
+
+/* Year header: year · bar · done / total on one line (phones), two lines (wide). */
+.tl-yhead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tl-year { font-weight: 700; font-size: 15px; min-width: 3.1em; white-space: nowrap; }
+.tl-ynum { order: 3; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.tl-row[data-state="done"] .tl-ynum { color: var(--ok); }
+
+/* The same bar as every other progress bar on the dashboard. */
+.tl-bar { position: relative; flex: 1 1 auto; min-width: 40px; height: 10px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.tl-bar-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); border-radius: inherit; transition: width 0.4s ease; }
+
+/* ---------- a month ---------- */
+.tl-cell {
+  position: relative; display: block; width: 100%; height: 30px; padding: 0; margin: 0;
+  font: inherit; color: inherit; background: transparent; border: 0; border-radius: 5px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tl-cell:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tl-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The tank: its height says how many items the month has, its colour how far along it is. */
+.tl-tank {
+  position: absolute; left: 2px; right: 2px; bottom: 0;
+  height: calc(var(--h, 0) * 100%); min-height: 5px;
+  border-radius: 4px; background: var(--track); overflow: hidden;
+}
+.tl-fill {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--p, 0) * 100%); background: var(--accent);
+  transition: height 0.4s ease;
+}
+.tl-cell[data-state="done"] .tl-tank { background: var(--ok); }
+.tl-cell[data-state="done"] .tl-fill { display: none; }
+.tl-cell[data-state="empty"] .tl-tank {
+  height: 8px; min-height: 0; background: transparent; border: 1.5px dashed var(--line);
+}
+.tl-cell[data-state="empty"] { cursor: default; }
+.tl-cell[data-state="empty"]:hover { background: transparent; }
+
+/* A month with failed items: a red dot in the corner. */
+.tl-flag { display: none; }
+.tl-cell[data-failed] .tl-flag {
+  display: block; position: absolute; top: -2px; right: -1px; z-index: 1;
+  width: 9px; height: 9px; border-radius: 50%; background: var(--err);
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+/* The month being copied right now. */
+.tl-cell[data-active] .tl-tank {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+  animation: tl-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tl-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-cell[data-active] .tl-tank { animation: none; }
+  .tl-fill, .tl-bar-fill { transition: none; }
+}
+
+/* Items without a date: one wide button instead of twelve months. */
+.tl-row-unknown { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tl-row-unknown .tl-year { font-size: 14px; }
+.tl-cell-wide {
+  grid-column: 1 / -1; height: auto; min-height: 30px; padding: 4px 10px; text-align: left;
+  font-size: 13px; color: var(--muted); border: 1px solid var(--line);
+}
+.tl-cell-wide[data-state="done"] { color: var(--ok); }
+
+/* ---------- wide: year header in its own column ---------- */
+@container tl (min-width: 560px) {
+  .tl-row { grid-template-columns: 172px minmax(0, 1fr); gap: 14px; align-items: end; }
+  .tl-cells { gap: 4px; }
+  .tl-head .tl-yhead { display: block; }
+  .tl-long { display: inline; }
+  .tl-narrow { display: none; }
+  .tl-cell { height: 40px; }
+  .tl-yhead {
+    display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 3px 8px;
+    padding-bottom: 1px;
+  }
+  .tl-year { min-width: 0; }
+  .tl-ynum { order: 0; text-align: right; }
+  .tl-bar { grid-column: 1 / -1; min-width: 0; margin-top: 2px; }
+  .tl-row-unknown { align-items: center; }
+  .tl-row-unknown .tl-yhead { padding-bottom: 0; }
+}
+
+/* ---------- popover ---------- */
+.tl-pop {
+  position: absolute; left: 0; top: 0; z-index: 5; max-width: min(300px, 100%);
+  padding: 7px 11px; border-radius: 8px; pointer-events: none;
+  background: var(--text); color: var(--card);
+  font-size: 13px; line-height: 1.4; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+.tl-pop-title { display: block; font-size: 13.5px; }
+.tl-pop-text { display: block; opacity: 0.9; }

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline preview</title>
+<link rel="stylesheet" href="timeline.css">
+<style>
+  /* The dashboard's tokens (run.css), so this page renders on its own. */
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #16181d; --muted: #5d6470; --line: #e3e6eb;
+    --accent: #1a73e8; --accent-soft: #d6e6fc; --ok: #188038; --warn: #b06000; --err: #c5221f;
+    --track: #e8ebf0; --shadow: 0 1px 2px rgb(0 0 0 / 0.04); color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111317; --card: #1a1d23; --text: #e8eaed; --muted: #9aa0a6; --line: #2c3038;
+      --accent: #8ab4f8; --accent-soft: #23344f; --ok: #81c995; --warn: #fdd663; --err: #f28b82;
+      --track: #2a2e36; --shadow: none; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111317; --card: #1a1d23; --text: #e8eaed; --muted: #9aa0a6; --line: #2c3038;
+    --accent: #8ab4f8; --accent-soft: #23344f; --ok: #81c995; --warn: #fdd663; --err: #f28b82;
+    --track: #2a2e36; --shadow: none; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 16px clamp(16px, 2.5vw, 28px) 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow); min-width: 0; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .dev { margin-top: 14px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+  .dev code { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); overflow-wrap: anywhere; }
+  button.link { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <div class="card-head">
+      <h2>By date</h2>
+      <span class="hint">fake library · <button class="link" id="theme">switch theme</button></span>
+    </div>
+    <div id="timeline"></div>
+    <div class="dev">
+      <span>Render: <code id="perf">…</code></span>
+      <span>Selected: <code id="picked">click a month</code></span>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import { renderTimeline, summarize } from './timeline.js';
+
+const params = new URLSearchParams(location.search);
+const N = +params.get('n') || 52000;
+const live = !params.has('static');
+
+// Seeded random, so every load (and every screenshot) shows the same library.
+let seed = +params.get('seed') || 7;
+const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+// ---------- a realistic fake library ----------
+// More photos every year (phones), more in summer and December, nothing after today.
+function makeLibrary() {
+  const now = Date.UTC(2026, 10, 30);
+  const season = [0.7, 0.6, 0.75, 0.85, 0.95, 1.15, 1.45, 1.4, 1.0, 0.9, 0.85, 1.35];
+  const weights = [];
+  for (let y = 2004; y <= 2026; y++) {
+    for (let m = 0; m < 12; m++) {
+      if (Date.UTC(y, m, 1) > now) continue;
+      const growth = Math.exp((y - 2004) * 0.16);
+      const noise = 0.55 + rnd() * 0.9;
+      weights.push({ y, m, w: growth * season[m] * noise * (y === 2005 && m === 3 ? 0 : 1) });
+    }
+  }
+  const sum = weights.reduce((a, b) => a + b.w, 0);
+  const items = [];
+  const noDate = 40;
+  for (const { y, m, w } of weights) {
+    const n = Math.round(((N - noDate) * w) / sum);
+    const start = Date.UTC(y, m, 1), end = Math.min(Date.UTC(y, m + 1, 1), now);
+    for (let i = 0; i < n; i++) {
+      const video = rnd() < 0.12;
+      items.push({
+        key: `k${items.length}`, taken: start + Math.floor(rnd() * (end - start)),
+        video, live: !video && rnd() < 0.3, status: 'pending', attempts: 0,
+      });
+    }
+  }
+  for (let i = 0; i < noDate; i++) items.push({ key: `n${i}`, taken: null, video: false, live: false, status: 'pending', attempts: 0 });
+
+  // The backup goes newest first: the newest ~30% are done, a few copying now.
+  const order = items.filter((it) => it.taken).sort((a, b) => b.taken - a.taken);
+  const doneUpTo = Math.floor(order.length * 0.3);
+  order.forEach((it, i) => {
+    if (i < doneUpTo) {
+      if (rnd() < 0.003) { it.status = 'failed'; it.attempts = 3; }
+      else finish(it);
+    } else if (i < doneUpTo + 3) it.status = 'active';
+  });
+  for (let i = 0; i < 12; i++) finish(items[items.length - 1 - i]); // a few dateless ones done too
+  return { map: new Map(items.map((it) => [it.key, it])), queue: order.slice(doneUpTo) };
+}
+function finish(it) {
+  it.status = 'done';
+  it.bytes = it.video ? 20e6 + rnd() * 180e6 : 1.8e6 + rnd() * 3.5e6;
+}
+
+const { map: library, queue } = makeLibrary();
+const box = document.getElementById('timeline');
+const opts = {
+  onSelect: (c) => {
+    document.getElementById('picked').textContent = JSON.stringify(c);
+  },
+};
+
+// ---------- timing ----------
+const t0 = performance.now();
+renderTimeline(box, library.values(), opts);
+const cold = performance.now() - t0;
+const runs = [];
+for (let i = 0; i < 30; i++) {
+  const t = performance.now();
+  renderTimeline(box, library.values(), opts);
+  runs.push(performance.now() - t);
+}
+const sumRuns = [];
+for (let i = 0; i < 30; i++) {
+  const t = performance.now();
+  summarize(library.values());
+  sumRuns.push(performance.now() - t);
+}
+const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+const warm = median(runs), agg = median(sumRuns);
+const perf = { items: library.size, firstRenderMs: +cold.toFixed(2), renderMs: +warm.toFixed(2), summarizeMs: +agg.toFixed(2), itemsPerSec: Math.round(library.size / (warm / 1000)) };
+globalThis.timelinePerf = perf;
+let lastTick = 0;
+const showPerf = () => {
+  document.getElementById('perf').textContent =
+    `${perf.items.toLocaleString()} items · first render ${perf.firstRenderMs} ms · update ${perf.renderMs} ms (summarize ${perf.summarizeMs} ms) · ${perf.itemsPerSec.toLocaleString()} items/s` +
+    (lastTick ? ` · last live tick ${lastTick.toFixed(1)} ms` : '');
+};
+showPerf();
+
+// ---------- pretend to back up ----------
+// Every second: the copying items finish, the next ones start; now and then one fails.
+let qi = 3; // queue[0..2] are 'active'
+function tick() {
+  for (const it of queue.slice(0, qi)) {
+    if (it.status !== 'active') continue;
+    if (rnd() < 0.01) { it.status = 'failed'; it.attempts = 3; } else finish(it);
+  }
+  for (let k = 0; k < 40 && qi < queue.length; k++, qi++) {
+    // most of these finished within the second; the last 3 are still copying
+    const it = queue[qi];
+    if (k < 37) { if (rnd() < 0.004) { it.status = 'failed'; it.attempts = 3; } else finish(it); }
+    else it.status = 'active';
+  }
+  const t = performance.now();
+  renderTimeline(box, library.values(), opts);
+  lastTick = performance.now() - t;
+  showPerf();
+}
+if (live) setInterval(tick, 1000);
+
+document.getElementById('theme').onclick = () => {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const cur = document.documentElement.dataset.theme || (dark ? 'dark' : 'light');
+  document.documentElement.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+};
+</script>
+</body>
+</html>
