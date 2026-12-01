@@ -2,3 +2,4 @@ backup/
 edge-profile/
 node_modules/
 *.log
+poc-sample-files/

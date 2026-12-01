@@ -6,19 +6,57 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'backup');
+// Where backups go: BACKUP_DIR (e.g. an external drive), else ../backup.
+const root = path.resolve(process.env.BACKUP_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'backup'));
 const port = Number(process.argv[2] || 8787);
 fs.mkdirSync(root, { recursive: true });
 const indexFile = path.join(root, 'index.jsonl');
 const logFile = path.join(root, 'run.log');
 
 const stats = { started: Date.now(), files: 0, bytes: 0, errors: 0 };
+const MIN_FREE = Number(process.env.MIN_FREE_GB || 2) * 1e9;
 
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
+// Only the browser extension (and local tools with no Origin, like curl) may
+// talk to the receiver. Without this, any web page you visit could list or
+// write files here through your browser.
+function allowedOrigin(origin) {
+  return !origin || /^(chrome|moz)-extension:\/\//.test(origin);
+}
+
+function cors(req, res) {
+  const origin = req.headers.origin;
+  if (origin && allowedOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+  }
+}
+
+// What the dashboard shows about the destination: the folder, what is in it,
+// and free disk space (the full library can be hundreds of GB).
+function info() {
+  let files = 0, bytes = 0;
+  if (fs.existsSync(indexFile)) {
+    const seen = new Map();
+    for (const l of fs.readFileSync(indexFile, 'utf8').split('\n')) {
+      if (!l) continue;
+      try { const r = JSON.parse(l); seen.set(r.key, r.size); } catch { /* partial line */ }
+    }
+    files = seen.size;
+    for (const v of seen.values()) bytes += v || 0;
+  }
+  let free = null, disk = null;
+  try { const st = fs.statfsSync(root); free = st.bavail * st.bsize; disk = st.blocks * st.bsize; } catch { /* unsupported */ }
+  return { root, layout: 'one folder per month (YYYY-MM), original file names', files, bytes, free, disk, platform: process.platform };
+}
+
+function openFolder() {
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [root]]
+    : process.platform === 'darwin' ? ['open', [root]] : ['xdg-open', [root]];
+  spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
 }
 
 function safe(name) {
@@ -26,11 +64,20 @@ function safe(name) {
 }
 
 http.createServer(async (req, res) => {
-  cors(res);
+  if (!allowedOrigin(req.headers.origin)) { res.statusCode = 403; return res.end('origin not allowed'); }
+  cors(req, res);
   if (req.method === 'OPTIONS') return res.end();
   const url = new URL(req.url, 'http://x');
   try {
     if (req.method === 'PUT' && url.pathname === '/item') {
+      // Never fill the drive: refuse uploads when less than MIN_FREE is left.
+      let free = Infinity;
+      try { const st = fs.statfsSync(root); free = st.bavail * st.bsize; } catch { /* unsupported */ }
+      if (free < MIN_FREE) {
+        req.resume();
+        res.statusCode = 507;
+        return res.end(JSON.stringify({ error: 'disk full', free, root }));
+      }
       // ?key=<mediaKey>&name=<filename>&dir=<yyyy-mm>
       const key = url.searchParams.get('key');
       const dir = path.join(root, safe(url.searchParams.get('dir') || 'unknown'));
@@ -99,6 +146,14 @@ http.createServer(async (req, res) => {
       for await (const c of req) body += c;
       fs.appendFileSync(logFile, `${new Date().toISOString()} ${body}\n`);
       if (body.includes('"error"')) stats.errors++;
+      return res.end('ok');
+    }
+    if (req.method === 'GET' && url.pathname === '/info') {
+      res.setHeader('content-type', 'application/json');
+      return res.end(JSON.stringify(info()));
+    }
+    if (req.method === 'POST' && url.pathname === '/open') {
+      openFolder();
       return res.end('ok');
     }
     if (req.method === 'GET' && url.pathname === '/stats') {

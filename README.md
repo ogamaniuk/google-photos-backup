@@ -38,7 +38,7 @@ items, max items per hour, include videos, destination).
   to `backup/`, `GET /have` lists stored keys (resume), `POST /log` for events.
 - `tools/cdp.mjs` small DevTools-protocol driver used during development.
 
-Run: `node receiver/server.mjs`, load `extension/` unpacked (Developer mode),
+Run: `node receiver/server.mjs` (saves to `backup/`; set `BACKUP_DIR` to use another folder or drive; uploads are refused below 2 GB free, `MIN_FREE_GB` to change), load `extension/` unpacked (Developer mode),
 click the toolbar icon.
 
 ## POC results (2026-11-30, Chrome 158 on Windows, home connection)

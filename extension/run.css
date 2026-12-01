@@ -114,6 +114,24 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn[hidden] { display: none; }
 
+/* Where the files go */
+.dest {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+}
+.dest-icon {
+  width: 30px; height: 24px; flex: none; border-radius: 3px 5px 5px 5px; background: var(--accent); opacity: 0.85;
+  clip-path: polygon(0 0, 40% 0, 50% 18%, 100% 18%, 100% 100%, 0 100%);
+}
+.dest-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 260px; }
+.dest-path {
+  font: 600 14px/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dest-actions { display: flex; gap: 8px; }
+.dest.down .dest-icon { background: var(--err); }
+.dest .hint.low { color: var(--err); font-weight: 600; }
+
 .big { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin: 14px 0 10px; font-variant-numeric: tabular-nums; }
 .pct { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 .pct-sub { font-size: 16px; }
@@ -178,6 +196,8 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
   margin-top: 6px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
 }
 .link-danger:disabled { opacity: 0.45; cursor: default; }
+.link-btn { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
 
 /* ---------- activity ---------- */
 .log { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; font-size: 13.5px; }
@@ -185,4 +205,7 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .log li:last-child { border-bottom: 0; }
 .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .log li.error span { color: var(--err); }
+/* each run starts with a stronger line, so older errors read as history */
+.log li.run-start { border-bottom: 2px solid var(--accent-soft); }
+.log li.run-start span { font-weight: 600; }
 .log .empty { display: block; color: var(--muted); border: 0; }

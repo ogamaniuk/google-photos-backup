@@ -59,8 +59,8 @@ export class Engine extends EventTarget {
 
   emit(kind = 'change') { this.dispatchEvent(new Event(kind)); }
 
-  addLog(text, level = 'info') {
-    this.log.unshift({ t: Date.now(), text, level });
+  addLog(text, level = 'info', key) {
+    this.log.unshift({ t: Date.now(), text, level, ...(key ? { key } : {}) });
     if (this.log.length > 200) this.log.length = 200;
     this.emit('log');
   }
@@ -394,6 +394,7 @@ export class Engine extends EventTarget {
       delete it.error;
       this.recent.push({ t: Date.now(), bytes: it.bytes });
       this.failStreak = 0; this.runOk++;
+      this.dropResolvedErrors(it.key);
     } catch (e) {
       if (ctl.signal.aborted) {
         it.status = 'pending'; // paused mid-copy: will be redone
@@ -403,7 +404,7 @@ export class Engine extends EventTarget {
         it.status = it.attempts >= MAX_ATTEMPTS ? 'failed' : 'pending';
         if (it.status === 'pending') this.queue.push(it);
         this.failStreak = (this.failStreak || 0) + 1;
-        this.addLog(`${it.video ? 'Video' : 'Photo'} from ${fmtDate(it.taken)} ${it.status === 'failed' ? 'failed' : 'will retry'}: ${e.message}`, 'error');
+        this.addLog(`${it.video ? 'Video' : 'Photo'} from ${fmtDate(it.taken)} ${it.status === 'failed' ? 'failed' : 'will retry'}: ${e.message}`, 'error', it.key);
         if (e.session) await this.pause('Google session ended. Open photos.google.com, sign in, then Resume.');
         // Don't grind through 50k items when every copy fails: stop and say why.
         else if (this.phase === 'running' && (this.failStreak >= 25 || (this.failStreak >= 5 && !this.runOk))) {
@@ -426,16 +427,41 @@ export class Engine extends EventTarget {
       key: it.key, name: got.name, dir,
       meta: JSON.stringify({ taken: it.taken, w: it.w, h: it.h, video: it.video, live: it.live, type: got.type }),
     });
+    // A receiver restart or a network blip shouldn't stop the run: retry for
+    // about 15 s before pausing.
     let r;
-    try {
-      r = await fetch(`${this.settings.destination.replace(/\/$/, '')}/item?${qs}`, { method: 'PUT', body: got.blob, signal });
-    } catch (e) {
-      if (signal.aborted) throw e;
-      const err = new Error(`can't reach the destination ${this.settings.destination}`);
-      await this.pause('Destination unreachable. Start the receiver (node receiver/server.mjs), then Resume.');
-      throw err;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        r = await fetch(`${this.settings.destination.replace(/\/$/, '')}/item?${qs}`, { method: 'PUT', body: got.blob, signal });
+        break;
+      } catch (e) {
+        if (signal.aborted) throw e;
+        if (attempt < 5) { await sleep(1000 * 2 ** Math.min(attempt, 3)); continue; }
+        const err = new Error(`can't reach the destination ${this.settings.destination}`);
+        await this.pause('Destination unreachable. Start the receiver (node receiver/server.mjs), then Resume.');
+        throw err;
+      }
+    }
+    if (r.status === 507) {
+      await this.pause('Paused: the backup drive is almost full. Free up space or choose a bigger drive, then Resume.');
+      throw new Error('destination disk is full');
     }
     if (!r.ok) throw new Error(`destination answered HTTP ${r.status}`);
+  }
+
+  // An item that succeeds after earlier errors: its old error lines go away.
+  dropResolvedErrors(key) {
+    const n = this.log.length;
+    this.log = this.log.filter((l) => l.key !== key);
+    if (this.log.length !== n) this.emit('log');
+  }
+
+  // Clear the activity log. Errors that are still unresolved (items marked
+  // failed) stay visible in the Failed count and "Retry failed".
+  async clearLog() {
+    this.log = [];
+    await this.saveMeta();
+    this.emit('log');
   }
 
   async retryFailed() {

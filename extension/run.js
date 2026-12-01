@@ -140,6 +140,71 @@ function renderScan(sp) {
   $('elapsedSub').textContent = 'scanning';
 }
 
+// ---------- destination folder ----------
+
+let destInfo = null; // what the receiver reports: folder, files, bytes, free space
+let destError = null;
+const destUrl = () => engine.settings.destination.replace(/\/$/, '');
+
+async function refreshDest() {
+  if (demo) { renderDest(); return; }
+  try {
+    const r = await fetch(`${destUrl()}/info`, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    destInfo = await r.json(); destError = null;
+  } catch (e) {
+    destInfo = null; destError = e.message;
+  }
+  renderDest();
+}
+
+function renderDest() {
+  const box = $('destBox');
+  if (demo) {
+    $('destPath').textContent = 'Demo mode: nothing is saved';
+    $('destSub').textContent = 'In a real run this shows the folder your photos are copied to.';
+    $('btnOpen').disabled = $('btnCopy').disabled = true;
+    return;
+  }
+  box.classList.toggle('down', !destInfo);
+  $('btnOpen').disabled = $('btnCopy').disabled = !destInfo;
+  if (!destInfo) {
+    $('destPath').textContent = engine.settings.destination;
+    $('destSub').className = 'hint low';
+    $('destSub').textContent = `Can't reach the receiver (${destError || 'not checked yet'}). Start it with: node receiver/server.mjs`;
+    return;
+  }
+  $('destPath').textContent = destInfo.root;
+  const c = engine.counts();
+  const left = engine.eta(c).remainingBytes;
+  const parts = [`${nf.format(destInfo.files)} files, ${fmtBytes(destInfo.bytes)} there`, destInfo.layout];
+  let low = false;
+  if (destInfo.free != null) {
+    parts.push(`${fmtBytes(destInfo.free)} free on this drive`);
+    if (left && destInfo.free < left * 1.05) { low = true; parts.push(`about ${fmtBytes(left)} still to copy: not enough space`); }
+  }
+  $('destSub').className = low ? 'hint low' : 'hint';
+  $('destSub').textContent = parts.join(' · ');
+}
+
+$('btnOpen').onclick = () => fetch(`${destUrl()}/open`, { method: 'POST' }).catch(() => {});
+$('btnCopy').onclick = async () => {
+  if (!destInfo) return;
+  try { await navigator.clipboard.writeText(destInfo.root); $('btnCopy').textContent = 'Copied'; }
+  catch { $('btnCopy').textContent = 'Copy failed'; }
+  setTimeout(() => { $('btnCopy').textContent = 'Copy path'; }, 1500);
+};
+
+// "will retry" lines from before the latest run start are history: the item
+// was put back in the queue. Keep real failures and anything from this run.
+function pruneStaleRetryLines() {
+  const lastStart = engine.log.findIndex((l) => /^Backing up /.test(l.text));
+  if (lastStart < 0) return;
+  const before = engine.log.length;
+  engine.log = engine.log.filter((l, i) => i <= lastStart || !/ will retry: /.test(l.text));
+  if (engine.log.length !== before) engine.saveMeta();
+}
+
 let sessionState = null; // {account, mode} | {error}
 function renderAccount() {
   const pill = $('session');
@@ -181,7 +246,7 @@ function renderLog() {
   if (!engine.log.length) { ol.innerHTML = '<li class="empty">Nothing yet.</li>'; return; }
   ol.replaceChildren(...engine.log.slice(0, 120).map((e) => {
     const li = document.createElement('li');
-    li.className = e.level;
+    li.className = e.level + (/^Backing up |^Scanning library/.test(e.text) ? ' run-start' : '');
     const t = document.createElement('time');
     t.textContent = new Date(e.t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     const s = document.createElement('span');
@@ -209,6 +274,7 @@ $('btnPause').onclick = () => engine.pause();
 $('btnResume').onclick = () => engine.resume();
 $('btnRescan').onclick = () => engine.scan();
 $('btnRetry').onclick = () => engine.retryFailed();
+$('btnClearLog').onclick = () => engine.clearLog();
 $('btnReset').onclick = () => {
   if (confirm('Forget all progress? Files already saved stay where they are, but the next run starts from zero.')) engine.reset();
 };
@@ -228,9 +294,13 @@ addEventListener('beforeunload', (e) => {
 });
 
 await engine.init();
+pruneStaleRetryLines();
 renderSettings();
 renderLog();
 render();
+refreshDest();
+setInterval(refreshDest, 20_000);
+$('destination').addEventListener('change', () => setTimeout(refreshDest, 100));
 
 if (!demo) {
   source.session().then(

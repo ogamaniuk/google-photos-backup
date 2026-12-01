@@ -35,6 +35,19 @@
     </div>
     <p id="note" class="note"></p>
 
+    <div class="dest" id="destBox">
+      <span class="dest-icon" aria-hidden="true"></span>
+      <div class="dest-main">
+        <span class="label">Backing up to</span>
+        <code id="destPath" class="dest-path">…</code>
+        <span id="destSub" class="hint"></span>
+      </div>
+      <div class="dest-actions">
+        <button id="btnOpen" class="btn">Open folder</button>
+        <button id="btnCopy" class="btn ghost">Copy path</button>
+      </div>
+    </div>
+
     <div class="big">
       <span id="pct" class="pct">0%</span>
       <span id="pctSub" class="pct-sub">nothing scanned yet</span>
@@ -108,7 +121,7 @@
   </section>
 
   <section class="card activity">
-    <div class="card-head"><h2>Activity</h2></div>
+    <div class="card-head"><h2>Activity</h2><button id="btnClearLog" class="link-btn">Clear</button></div>
     <ol id="log" class="log"></ol>
   </section>
 </main>
