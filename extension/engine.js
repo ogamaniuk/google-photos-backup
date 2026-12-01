@@ -21,7 +21,7 @@ function withDestination(saved) {
   const base = clone(DEFAULT_DESTINATION);
   if (typeof d === 'string') return { ...base, kind: 'local', local: { url: d } };
   if (!d) return base;
-  return { ...base, ...d, local: { ...base.local, ...d.local }, s3: { ...base.s3, ...d.s3 }, azure: { ...base.azure, ...d.azure } };
+  return { ...base, ...d, local: { ...base.local, ...d.local }, s3: { ...base.s3, ...d.s3 }, azure: { ...base.azure, ...d.azure }, r2: { ...base.r2, ...d.r2 } };
 }
 const MAX_ATTEMPTS = 3;
 const WINDOW_MS = 90_000; // rolling window for the live speed

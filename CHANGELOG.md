@@ -3,7 +3,45 @@
 All notable changes to this project. Versions follow
 `extension/manifest.json`.
 
-## 0.5.0 (first public release)
+## 0.6.0 (2026-11-30)
+
+**Cloudflare R2 destination**
+
+- Cloudflare R2 as a fourth destination: **AWS S3 | Azure | R2 | This PC**.
+  Uses the S3 API at `https://<account id>.r2.cloudflarestorage.com`,
+  path-style, region `auto`, signed in the browser with SigV4 like AWS.
+- Fields: S3 endpoint or account ID, bucket name, Access Key ID, Secret
+  Access Key, folder (default `google-photos/`) and storage class.
+- The paste box recognises the R2 token page (Access Key ID, Secret Access
+  Key, endpoint) or a bucket's S3 API URL, fills in the fields, asks for the
+  bucket name if missing, then tests the connection.
+- In-app guide: turn on R2, create a bucket, create an Object Read & Write
+  token for that bucket only, paste the keys.
+- Plain-language errors for a wrong key, no access to the bucket, a missing
+  bucket, and an unknown account ID in the endpoint.
+- **Open in Cloudflare** opens the bucket in the Cloudflare dashboard.
+- New host permission: `https://*.r2.cloudflarestorage.com/*`.
+- New guide: [docs/setup-r2.md](docs/setup-r2.md).
+
+**Storage class and access tier**
+
+- A storage class (AWS, R2) or access tier (Azure) picker for each
+  destination. The line under it shows the monthly cost for your scanned
+  library, the one-time upload cost (AWS), how files come back and the
+  minimum billed days. Archive classes get an amber warning.
+- AWS: Standard (default), Standard-IA, Glacier Instant Retrieval, Glacier
+  Flexible Retrieval, Glacier Deep Archive. Same IAM policy.
+- Azure: Account default (default), Hot, Cool, Cold, Archive. Same SAS
+  permissions. Test connection checks that the storage account can use
+  Archive (LRS, GRS or RA-GRS only). An archived blob that already exists
+  counts as backed up.
+- R2: Standard (default) and Infrequent Access.
+- Changing the class only affects files uploaded afterwards; progress is not
+  reset. The connection-test file is always written as Standard or Hot.
+- Resume and "already backed up" work with every class.
+- Setup guides: how to choose a class, and how to get archived files back.
+
+## 0.5.0 (not released on its own; included in 0.6.0)
 
 First public release. Everything below is new to anyone outside the test
 group.

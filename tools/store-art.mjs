@@ -22,7 +22,7 @@ const pages = {
       <div style="width:112px;height:112px;flex:none">${svg.replace('<svg ', '<svg width="112" height="112" ')}</div>
       <div>
         <div style="font-size:30px;font-weight:700;letter-spacing:-0.02em;line-height:1.1">Photos Backup</div>
-        <div style="font-size:16px;margin-top:10px;line-height:1.35;color:#3c4350">Your whole Google Photos library, original files, to your own S3 or Azure.</div>
+        <div style="font-size:16px;margin-top:10px;line-height:1.35;color:#3c4350">Your whole Google Photos library, original files, to your own S3, Azure or R2.</div>
         <div style="font-size:13.5px;margin-top:12px;font-weight:600;color:#1557c0">Your keys · no middleman · open source</div>
       </div>
     </div>`],

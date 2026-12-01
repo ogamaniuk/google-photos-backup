@@ -93,6 +93,9 @@ Keep the `.csv` file private. Delete it once the extension is set up.
 4. **Region** is found automatically. **Folder** is `google-photos/` unless you
    change it.
 
+5. Optional: pick a **Storage class**. See
+   [Choosing a storage class](#choosing-a-storage-class).
+
 Test connection writes one small file, `google-photos/.photos-backup-test.txt`,
 and lists the folder. When it says **Connected**, press **Start backup**.
 
@@ -107,6 +110,68 @@ The message says what is wrong. The usual ones:
 | The key works but isn't allowed to use this bucket | Add the policy from step 3, with the right bucket name. |
 | There is no bucket with this name | Check the spelling. |
 | This computer's clock is off | Set your computer's clock to the correct time. |
+
+## Choosing a storage class
+
+Under the fields there is a **Storage class** picker. The line under it shows
+what your library would cost a month in that class, how files come back, and
+the minimum days each file is billed for. The default is **Standard**.
+
+| Class | About $/TB a month | Min. days | Getting files back |
+|---|---|---|---|
+| Standard | 23 | none | Right away |
+| Standard-IA | 12.50 | 30 | Right away, fee per GB read |
+| Glacier Instant Retrieval | 4 | 90 | Right away, fee per GB read |
+| Glacier Flexible Retrieval | 3.60 | 90 | Restore first: minutes to 12 hours |
+| Glacier Deep Archive | 0.99 | 180 | Restore first: 12 to 48 hours |
+
+Prices are approximate us-east-1 list prices. Check the
+[Amazon S3 pricing page](https://aws.amazon.com/s3/pricing/) for your region.
+
+- AWS also charges per upload. Per 1,000 files: $0.005 (Standard), $0.01
+  (Standard-IA), $0.02 (Glacier Instant Retrieval), $0.03 (Glacier Flexible
+  Retrieval), $0.05 (Deep Archive). The line under the picker shows this
+  one-time cost for your library.
+- For a just-in-case copy you hope never to need, **Glacier Deep Archive** is
+  the cheapest. Getting files back takes 12 to 48 hours and costs extra.
+- A file deleted before its minimum days is still billed for the rest of them.
+- The same policy from step 3 works for every class. `s3:PutObject` covers
+  the storage class.
+- Changing the class only affects files uploaded afterwards. Files already
+  copied keep their class, and progress is not reset. To move files already
+  in the bucket, use a lifecycle rule on the bucket.
+- Resume and "already backed up" work with every class: listing works on
+  archived files too.
+- The connection-test file is always written as Standard, so testing again
+  never pays an archive minimum.
+
+## Getting archived files back
+
+Files in Standard, Standard-IA and Glacier Instant Retrieval download like any
+other file. Files in **Glacier Flexible Retrieval** or **Glacier Deep Archive**
+must be restored first. A restore makes a temporary readable copy for the
+number of days you choose; the archived file stays where it is.
+
+In the AWS console:
+
+1. Open the bucket in [S3](https://s3.console.aws.amazon.com/s3/buckets) and
+   select the files.
+2. **Actions** → **Initiate restore**.
+3. Choose how many days the restored copy stays available, and the retrieval
+   tier: **Bulk** is the cheapest and slowest, **Standard** is faster.
+4. Click **Initiate restore** and wait. The file's **Restoration status**
+   shows when it is done.
+5. Select the files again and **Download**.
+
+With the AWS CLI, once the files are restored, download a whole folder:
+
+```
+aws s3 cp s3://YOUR-BUCKET-NAME/google-photos/ ./photos --recursive --force-glacier-transfer
+```
+
+Restores and the download both cost money (retrieval per GB, requests, and
+data transfer out). Check the
+[Amazon S3 pricing page](https://aws.amazon.com/s3/pricing/) first.
 
 ## Revoke access afterwards
 
@@ -133,9 +198,8 @@ AWS charges you directly. You pay for:
   Resume.
 - **Data transfer out,** if you download your files from AWS later.
 
-Cheaper storage classes exist for data you rarely read (for example
-S3 Standard-IA or the Glacier classes, set with a lifecycle rule on the
-bucket). They have minimum storage periods and retrieval charges. Check
-current pricing on the
+The storage class changes the price a lot. See
+[Choosing a storage class](#choosing-a-storage-class). Cheaper classes have
+minimum storage periods and retrieval charges. Check current pricing on the
 [Amazon S3 pricing page](https://aws.amazon.com/s3/pricing/) before you
 choose. Setting a billing alert in your AWS account is a good idea.

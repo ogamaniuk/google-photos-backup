@@ -8,7 +8,7 @@ all welcome.
 Open an issue and include:
 
 - Browser and version (Chrome or Edge), and the extension version.
-- Destination: AWS S3, Azure, or This PC.
+- Destination: AWS S3, Azure, Cloudflare R2, or This PC, and the storage class.
 - What you did and what happened. A screenshot of the dashboard with the
   **Activity** list helps most; error lines say what went wrong.
 - Rough numbers if it is about speed: items done, speed, time left.

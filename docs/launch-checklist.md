@@ -1,13 +1,13 @@
-# Launch checklist (v0.5.0)
+# Launch checklist (v0.6.0)
 
 Work through it top to bottom. Each step says how to check it is done.
 
 ## 1. Code and package
 
-- [ ] All features in [CHANGELOG.md](../CHANGELOG.md) under 0.5.0 are merged,
+- [ ] All features in [CHANGELOG.md](../CHANGELOG.md) under 0.6.0 are merged,
       including the paste/drop box and the Deploy to Azure button.
 - [ ] `extension/manifest.json` (check, these are in the working copy):
-  - [ ] `version` is `0.5.0`.
+  - [ ] `version` is `0.6.0`.
   - [ ] `name` is "Photos Backup for Google Photos" (does not start with
         "Google", no "(POC)"); `action.default_title` is "Photos Backup".
   - [ ] `description` is 132 characters or less.
@@ -32,7 +32,7 @@ Work through it top to bottom. Each step says how to check it is done.
       versions reject them under `node --check` unless told they are modules.
       If in doubt, add `actions/setup-node` with Node 22 or later.
 - [ ] The workflow uses the whole `CHANGELOG.md` as release notes. Either
-      accept that or edit the Release afterwards to keep only the 0.5.0
+      accept that or edit the Release afterwards to keep only the 0.6.0
       section.
 
 ## 2. Repository
@@ -56,9 +56,9 @@ Work through it top to bottom. Each step says how to check it is done.
       Private vulnerability reporting → Enable. Check that the link in
       [SECURITY.md](../SECURITY.md) opens the form.
 - [ ] Repo description: "Back up your whole Google Photos library, as
-      originals, to your own S3 bucket or Azure container. Chrome/Edge
+      originals, to your own S3, Azure or Cloudflare R2 storage. Chrome/Edge
       extension." Topics: `google-photos`, `backup`, `chrome-extension`,
-      `s3`, `azure-blob-storage`, `byok`.
+      `s3`, `azure-blob-storage`, `cloudflare-r2`, `byok`.
 - [ ] Issues on. Add two issue templates if time allows: "Something broke"
       (browser, version, destination, Activity screenshot, keys removed) and
       "Feature request".
@@ -67,11 +67,11 @@ Work through it top to bottom. Each step says how to check it is done.
 
 ## 3. Release
 
-- [ ] `git tag v0.5.0 && git push personal v0.5.0`.
+- [ ] `git tag v0.6.0 && git push personal v0.6.0`.
 - [ ] The Actions run is green and the Release has
-      `photos-backup-extension-0.5.0.zip`.
-- [ ] If the run fails, fix it, then delete the tag (`git tag -d v0.5.0`,
-      `git push personal :refs/tags/v0.5.0`) and any half-made Release, and
+      `photos-backup-extension-0.6.0.zip`.
+- [ ] If the run fails, fix it, then delete the tag (`git tag -d v0.6.0`,
+      `git push personal :refs/tags/v0.6.0`) and any half-made Release, and
       tag again.
 - [ ] Download the zip from the Release page (not from `dist/`) and use it
       for the tests below.
@@ -88,6 +88,8 @@ account. Follow [TESTING.md](../TESTING.md).
 | AWS: drop the access-key `.csv` into the box | [ ] | [ ] |
 | Azure: Deploy to Azure → paste `blobSasUrl` into the box | [ ] | [ ] |
 | Azure: manual SAS URL | [ ] | [ ] |
+| R2: paste the token page into the box, type the bucket name | [ ] | [ ] |
+| An archive class (Deep Archive or Azure Archive) on a few files | [ ] | [ ] |
 | Start, let it copy a few hundred items, including videos | [ ] | [ ] |
 | Close the browser mid-run, reopen, Resume continues | [ ] | [ ] |
 | Forget all progress, Start again: skips what is in the bucket | [ ] | [ ] |
@@ -102,7 +104,7 @@ account. Follow [TESTING.md](../TESTING.md).
 | Demo mode `run.html?demo=1` works | [ ] | [ ] |
 
 Also: one run on a second machine or network if possible, and one tester who
-has never used AWS or Azure doing setup from the docs alone.
+has never used AWS, Azure or Cloudflare doing setup from the docs alone.
 
 ## 5. Store submissions
 

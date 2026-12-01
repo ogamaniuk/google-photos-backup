@@ -34,7 +34,8 @@ anything in your Google account.
 Your photos and videos go **only to the destination you configure**:
 
 - your own Amazon S3 bucket (`*.amazonaws.com`),
-- your own Azure Blob Storage container (`*.blob.core.windows.net`), or
+- your own Azure Blob Storage container (`*.blob.core.windows.net`),
+- your own Cloudflare R2 bucket (`*.r2.cloudflarestorage.com`), or
 - a folder on your own computer, through the local receiver program
   (`127.0.0.1` or `localhost`).
 
@@ -44,15 +45,17 @@ and a storage path made of the month it was taken and a short part of its
 Google ID. The local receiver also records the date taken, width, height and
 photo or video type in its index file on your computer.
 
-Your AWS keys or Azure SAS URL are sent only to AWS or Azure, as part of the
-requests that upload and list your files.
+Your AWS keys, R2 keys or Azure SAS URL are sent only to AWS, Azure or
+Cloudflare R2, as part of the requests that upload and list your files. AWS
+and R2 secrets are used to sign requests in the browser and are never sent
+themselves.
 
 Nothing is sent to the developers of this extension or to any other third
 party. There is no telemetry, no analytics, no crash reporting, no ads, and no
 remote code.
 
 The links in the setup guides (AWS console, Azure portal, the Deploy to Azure
-button) open those providers' own websites in a new tab when you click them.
+button, Cloudflare dashboard) open those providers' own websites in a new tab when you click them.
 What you do there is covered by their privacy policies.
 
 ## What is stored in your browser
@@ -63,8 +66,8 @@ All of this is stored locally in your browser profile:
   link, date taken, size, backup status and the last error, if any; plus the
   account email, scan times, and the last 100 lines of the activity log.
 - **Settings** (extension storage): speed settings, whether to include videos,
-  and the destination, **including your AWS access key and secret or your
-  Azure SAS URL**.
+  and the destination with its storage class, **including your AWS or R2
+  access key and secret or your Azure SAS URL**.
 - **Which tab you had open** in the dashboard.
 
 This data is **not encrypted at rest** beyond whatever protection your
@@ -78,8 +81,9 @@ reach only one bucket or container. See [SECURITY.md](SECURITY.md).
   (`chrome://extensions` or `edge://extensions` → Remove). The browser deletes
   its stored data. To keep the extension but clear progress, use
   **Forget all progress** in the dashboard settings.
-- **Your keys at the provider:** delete or deactivate the AWS access key, or
-  rotate the Azure storage account keys. The setup guides show how.
+- **Your keys at the provider:** delete or deactivate the AWS access key,
+  delete the R2 API token, or rotate the Azure storage account keys. The setup
+  guides show how.
 - **Your backup files:** they stay in your bucket, container or folder, under
   your control. Removing the extension never deletes them. Delete them with
   your provider's tools if you want them gone.

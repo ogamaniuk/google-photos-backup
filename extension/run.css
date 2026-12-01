@@ -186,7 +186,7 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .fname { font-weight: 600; font-size: 13.5px; }
 .field output { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 50px; text-align: right; }
 .field input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
-.field input:not([type="range"]):not([type="checkbox"]) {
+.field input:not([type="range"]):not([type="checkbox"]), .field select {
   font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); width: 100%; min-width: 0;
 }
@@ -289,3 +289,9 @@ h2 { font-size: 12.5px; margin: 0; color: var(--muted); font-weight: 600; text-t
 .log .loc.plain { color: var(--muted); cursor: default; }
 .log .loc.plain:hover { text-decoration: none; }
 .logo-img { width: 30px; height: 30px; flex: none; }
+
+/* Storage class / access tier picker */
+.field select { cursor: pointer; }
+.tier-hint { margin: -4px 0 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.tier-hint:empty { display: none; }
+.tier-hint.archive { color: var(--warn); }

@@ -2,6 +2,7 @@
 //  - an Azure "Blob SAS URL"                      -> { kind: 'azure', sasUrl }
 //  - the access-key .csv file AWS offers to download -> { kind: 's3', accessKeyId, secretAccessKey }
 //  - access key ID + secret pasted as text          -> same, plus bucket if an s3://name or ARN is in it
+//  - Cloudflare R2 token page text / endpoint URL    -> { kind: 'r2', endpoint, accessKeyId, secretAccessKey, bucket? }
 // Returns null when nothing usable is found. Never logs what it parses.
 
 export function parseKeyText(text) {
@@ -13,6 +14,9 @@ export function parseKeyText(text) {
   if (/\.blob\.core\.windows\.net/i.test(t) && !/sig=/i.test(t)) {
     return { kind: 'azure', error: 'That is the plain container URL. Copy the "Blob SAS URL" instead (it ends with a long "sig=…" part).' };
   }
+
+  const r2 = parseR2(t);
+  if (r2) return r2;
 
   const csv = parseAwsCsv(t);
   if (csv) return csv;
@@ -30,7 +34,28 @@ export function parseKeyText(text) {
   return null;
 }
 
-// AWS key CSV: "Access key ID,Secret access key" (newer) or
+// Cloudflare R2: the API-token page shows an Access Key ID (32 hex), a Secret
+// Access Key (64 hex) and the S3 endpoint https://<account id>.r2.cloudflarestorage.com
+// (a bucket's settings show the same URL with /<bucket> on the end). The account
+// ID is also 32 hex, so a lone 32-hex string is only taken as the key ID when
+// the text says so or an endpoint names the account.
+function parseR2(t) {
+  const ep = t.match(/https?:\/\/(([0-9a-f]{32})\.(?:[a-z]+\.)?r2\.cloudflarestorage\.com)(?:\/([a-z0-9][a-z0-9-]{1,61}[a-z0-9]))?/i);
+  const secret = t.match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/i);
+  const ids = [...t.matchAll(/(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])/gi)].map((m) => m[0]).filter((x) => !ep || x.toLowerCase() !== ep[2].toLowerCase());
+  const labelled = /access key id/i.test(t);
+  if (!ep && !secret && !(ids.length && labelled)) {
+    if (/^[0-9a-f]{32}$/i.test(t)) return { kind: 'r2', error: 'That looks like a Cloudflare ID (32 characters). If it is the Access Key ID, paste it into that field below, or paste the whole token page (Access Key ID, Secret Access Key and the endpoint) here.' };
+    return null;
+  }
+  const out = { kind: 'r2' };
+  if (ep) { out.endpoint = `https://${ep[1].toLowerCase()}`; if (ep[3]) out.bucket = ep[3]; }
+  if (secret) out.secretAccessKey = secret[0];
+  if (ids.length && (ep || labelled || secret)) out.accessKeyId = ids[0];
+  return out;
+}
+
+// AWS key CSV:"Access key ID,Secret access key" (newer) or
 // "User name,Password,Access key ID,Secret access key,Console login link" (older).
 function parseAwsCsv(t) {
   const lines = t.split(/\r?\n/).map((l) => l.replace(/^﻿/, '').trim()).filter(Boolean);

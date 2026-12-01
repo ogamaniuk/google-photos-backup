@@ -8,11 +8,48 @@
 // straight from the browser. Keys stay in this browser's extension storage.
 
 export const DEFAULT_DESTINATION = {
-  kind: null, // 'local' | 's3' | 'azure'; null until the user picks one
+  kind: null, // 'local' | 's3' | 'azure' | 'r2'; null until the user picks one
   local: { url: 'http://127.0.0.1:8787' },
-  s3: { bucket: '', region: '', accessKeyId: '', secretAccessKey: '', prefix: 'google-photos/' },
-  azure: { sasUrl: '', prefix: 'google-photos/' },
+  s3: { bucket: '', region: '', accessKeyId: '', secretAccessKey: '', prefix: 'google-photos/', storageClass: 'STANDARD' },
+  azure: { sasUrl: '', prefix: 'google-photos/', tier: '' },
+  r2: { endpoint: '', bucket: '', accessKeyId: '', secretAccessKey: '', prefix: 'google-photos/', storageClass: 'STANDARD' },
 };
+
+// Storage classes / access tiers the user can pick, cheapest last. Prices are
+// list prices per TB a month (AWS us-east-1, Azure East US LRS, R2) to compare
+// the options; the provider's price page is the real bill.
+// perTB: storage $ per TB-month; put: $ per 1,000 uploads; minDays: billed at least this long.
+export const TIERS = {
+  s3: [
+    { id: 'STANDARD', name: 'Standard', perTB: 23, put: 0.005, minDays: 0, access: 'instant' },
+    { id: 'STANDARD_IA', name: 'Standard-IA', perTB: 12.5, put: 0.01, minDays: 30, access: 'instant, fee per GB read' },
+    { id: 'GLACIER_IR', name: 'Glacier Instant Retrieval', perTB: 4, put: 0.02, minDays: 90, access: 'instant, fee per GB read' },
+    { id: 'GLACIER', name: 'Glacier Flexible Retrieval', perTB: 3.6, put: 0.03, minDays: 90, access: 'only after a restore, which takes minutes to 12 hours', archive: true },
+    { id: 'DEEP_ARCHIVE', name: 'Glacier Deep Archive', perTB: 0.99, put: 0.05, minDays: 180, access: 'only after a restore, which takes 12 to 48 hours', archive: true },
+  ],
+  azure: [
+    { id: '', name: 'Account default', note: 'whatever the storage account is set to (Deploy to Azure sets Cool)' },
+    { id: 'Hot', name: 'Hot', perTB: 18, minDays: 0, access: 'instant' },
+    { id: 'Cool', name: 'Cool', perTB: 10, minDays: 30, access: 'instant, fee per GB read' },
+    { id: 'Cold', name: 'Cold', perTB: 4.5, minDays: 90, access: 'instant, fee per GB read' },
+    { id: 'Archive', name: 'Archive', perTB: 1, minDays: 180, access: 'only after a rehydration, which takes up to 15 hours (about 1 hour at high priority)', archive: true, note: 'LRS, GRS or RA-GRS storage accounts only' },
+  ],
+  r2: [
+    { id: 'STANDARD', name: 'Standard', perTB: 15, minDays: 0, access: 'instant, no download fees, first 10 GB free' },
+    { id: 'STANDARD_IA', name: 'Infrequent Access', perTB: 10, minDays: 30, access: 'instant, $0.01 per GB read' },
+  ],
+};
+export const tierOf = (kind, id) => (TIERS[kind] || []).find((t) => t.id === (id ?? '')) || TIERS[kind]?.[0];
+
+// R2 "S3 API" endpoint from what the user pasted: the account ID, the endpoint
+// URL, or the bucket URL shown in the bucket's settings (.../<bucket>).
+export function parseR2Endpoint(text) {
+  const t = String(text || '').trim();
+  if (/^[0-9a-f]{32}$/i.test(t)) return { host: `${t.toLowerCase()}.r2.cloudflarestorage.com`, account: t.toLowerCase(), bucket: null };
+  const m = t.match(/^(?:https?:\/\/)?(([0-9a-f]{32})\.(?:[a-z]+\.)?r2\.cloudflarestorage\.com)(?:\/([a-z0-9][a-z0-9-]{1,61}[a-z0-9]))?\/?$/i);
+  if (!m) return null;
+  return { host: m[1].toLowerCase(), account: m[2].toLowerCase(), bucket: m[3] || null };
+}
 
 // Same naming everywhere: <prefix><YYYY-MM>/<last 10 chars of media key>_<original name>
 export function safeName(name) {
@@ -52,12 +89,14 @@ export function isConfigured(d) {
   if (d.kind === 'local') return !!d.local.url;
   if (d.kind === 's3') return !!(d.s3.bucket && d.s3.accessKeyId && d.s3.secretAccessKey);
   if (d.kind === 'azure') return !!d.azure.sasUrl;
+  if (d.kind === 'r2') return !!(parseR2Endpoint(d.r2.endpoint) && d.r2.bucket && d.r2.accessKeyId && d.r2.secretAccessKey);
   return false;
 }
 
 export function makeDestination(d) {
   if (d.kind === 's3') return new S3Dest(d.s3);
   if (d.kind === 'azure') return new AzureDest(d.azure);
+  if (d.kind === 'r2') return new S3Dest(d.r2, { r2: true });
   if (d.kind === 'local') return new LocalDest(d.local);
   return null;
 }
@@ -155,6 +194,16 @@ export async function signS3({ method, host, path, query = {}, headers = {}, reg
   return out;
 }
 
+const R2_ERRORS = {
+  InvalidAccessKeyId: 'Cloudflare doesn\'t recognise this Access Key ID. Copy it again from the R2 API token page.',
+  SignatureDoesNotMatch: 'The Secret Access Key is wrong. Copy it again (it is shown only once; if lost, create a new R2 API token).',
+  AccessDenied: 'The token works but isn\'t allowed to use this bucket. Give the R2 API token "Object Read & Write" on this bucket.',
+  Unauthorized: 'Cloudflare refused the key. Check the Access Key ID and Secret Access Key.',
+  NoSuchBucket: 'There is no bucket with this name in this Cloudflare account. Check the spelling, and that the endpoint is for the same account.',
+  InvalidBucketName: 'That isn\'t a valid bucket name.',
+  RequestTimeTooSkewed: 'This computer\'s clock is off. Fix the clock and try again.',
+};
+
 const S3_ERRORS = {
   InvalidAccessKeyId: 'AWS doesn\'t recognise this Access key ID. Check it was copied completely.',
   SignatureDoesNotMatch: 'The Secret access key is wrong. Copy it again (it is shown only once when the key is created; if lost, create a new key).',
@@ -166,13 +215,23 @@ const S3_ERRORS = {
   InvalidBucketName: 'That isn\'t a valid bucket name.',
 };
 
+// Cloudflare R2 speaks the same API: path-style on <account>.r2.cloudflarestorage.com, region "auto".
 class S3Dest {
-  constructor(cfg) {
-    this.kind = 's3';
+  constructor(cfg, { r2 = false } = {}) {
+    this.kind = r2 ? 'r2' : 's3';
+    this.r2 = r2 ? parseR2Endpoint(cfg.endpoint) : null;
     this.cfg = { ...cfg, bucket: cfg.bucket.trim(), accessKeyId: cfg.accessKeyId.trim(), secretAccessKey: cfg.secretAccessKey.trim() };
+    if (r2) this.cfg.region = 'auto';
     this.prefix = normPrefix(cfg.prefix);
+    this.tier = tierOf(this.kind, cfg.storageClass);
+    this.errors = r2 ? R2_ERRORS : S3_ERRORS;
   }
-  label() { return `s3://${this.cfg.bucket}/${this.prefix}`; }
+  label() { return `${this.r2 ? 'r2' : 's3'}://${this.cfg.bucket}/${this.prefix}`; }
+  get provider() { return this.r2 ? 'Cloudflare' : 'AWS'; }
+  consoleUrl(prefix) {
+    if (this.r2) return `https://dash.cloudflare.com/${this.r2.account}/r2/default/buckets/${encodeURIComponent(this.cfg.bucket)}`;
+    return `https://s3.console.aws.amazon.com/s3/buckets/${encodeURIComponent(this.cfg.bucket)}?region=${this.cfg.region}&prefix=${encodeURIComponent(prefix)}`;
+  }
 
   // The bucket's region, read from S3 itself so the user doesn't have to know it.
   async region(signal) {
@@ -189,32 +248,41 @@ class S3Dest {
 
   async request(method, key, { query = {}, headers = {}, body, signal, retried = false } = {}) {
     const region = await this.region(signal);
-    const dotted = this.cfg.bucket.includes('.');
-    const host = dotted ? `s3.${region}.amazonaws.com` : `${this.cfg.bucket}.s3.${region}.amazonaws.com`;
-    const path = (dotted ? `/${awsEncode(this.cfg.bucket)}` : '') + '/' + encodePath(key);
+    const pathStyle = !!this.r2 || this.cfg.bucket.includes('.');
+    const host = this.r2 ? this.r2.host : pathStyle ? `s3.${region}.amazonaws.com` : `${this.cfg.bucket}.s3.${region}.amazonaws.com`;
+    const path = (pathStyle ? `/${awsEncode(this.cfg.bucket)}` : '') + '/' + encodePath(key);
     const signed = await signS3({ method, host, path, query, headers, region, accessKeyId: this.cfg.accessKeyId, secretAccessKey: this.cfg.secretAccessKey });
     const qs = Object.keys(query).length ? '?' + Object.keys(query).sort().map((k) => `${awsEncode(k)}=${awsEncode(query[k])}`).join('&') : '';
-    const r = await call(`https://${host}${path}${qs}`, { method, headers: signed, body, signal });
+    let r;
+    try {
+      r = await call(`https://${host}${path}${qs}`, { method, headers: signed, body, signal });
+    } catch (e) {
+      // R2 has no endpoint at all for an account ID that doesn't exist (TLS fails).
+      if (this.r2 && e instanceof DestError) e.message = `can't reach ${host}. If this keeps happening, check the account ID in the endpoint (Cloudflare → R2 → Account details → S3 API).`;
+      throw e;
+    }
     if (!r.ok) {
       // Wrong region typed in: S3 says which one is right; use it and retry once.
       const right = r.headers.get('x-amz-bucket-region');
-      if (right && right !== region && !retried) {
+      if (!this.r2 && right && right !== region && !retried) {
         this.cfg.region = right;
         return this.request(method, key, { query, headers, body, signal, retried: true });
       }
       const text = await r.text().catch(() => '');
       const code = text ? tag(xml(text), 'Code') : null;
-      const fatal = r.status === 403 || r.status === 404 || r.status === 400 || r.status === 301;
-      throw new DestError(S3_ERRORS[code] || `AWS answered ${r.status}${code ? ` ${code}` : ''}`, { fatal, retry: r.status >= 500 || r.status === 429 });
+      const fatal = r.status === 401 || r.status === 403 || r.status === 404 || r.status === 400 || r.status === 301;
+      throw new DestError(this.errors[code] || `${this.provider} answered ${r.status}${code ? ` ${code}` : ''}`, { fatal, retry: r.status >= 500 || r.status === 429 });
     }
     return r;
   }
 
   async put(it, got, signal) {
     const key = objectName(this.prefix, it, got);
-    await this.request('PUT', key, { headers: { 'content-type': got.type || 'application/octet-stream' }, body: got.blob, signal });
-    const url = `https://s3.console.aws.amazon.com/s3/object/${encodeURIComponent(this.cfg.bucket)}?region=${this.cfg.region}&prefix=${encodeURIComponent(key)}`;
-    return { display: `s3://${this.cfg.bucket}/${key}`, open: { kind: 'url', url } };
+    const headers = { 'content-type': got.type || 'application/octet-stream' };
+    if (this.tier.id !== 'STANDARD') headers['x-amz-storage-class'] = this.tier.id;
+    await this.request('PUT', key, { headers, body: got.blob, signal });
+    const url = this.r2 ? this.consoleUrl(key) : `https://s3.console.aws.amazon.com/s3/object/${encodeURIComponent(this.cfg.bucket)}?region=${this.cfg.region}&prefix=${encodeURIComponent(key)}`;
+    return { display: `${this.r2 ? 'r2' : 's3'}://${this.cfg.bucket}/${key}`, open: { kind: 'url', url } };
   }
 
   async list(signal, onPage) {
@@ -243,10 +311,11 @@ class S3Dest {
 
   async info(signal) {
     if (!this.counted) await this.have(signal);
+    const where = !this.r2 && this.cfg.region ? `region ${this.cfg.region}, ` : '';
     return {
-      title: 'Backing up to AWS S3', path: this.label(), files: this.counted.files, bytes: this.counted.bytes,
-      layout: `${this.cfg.region ? `region ${this.cfg.region}, ` : ''}one folder per month (YYYY-MM)`,
-      consoleUrl: `https://s3.console.aws.amazon.com/s3/buckets/${encodeURIComponent(this.cfg.bucket)}?region=${this.cfg.region}&prefix=${encodeURIComponent(this.prefix)}`,
+      title: this.r2 ? 'Backing up to Cloudflare R2' : 'Backing up to AWS S3', path: this.label(), files: this.counted.files, bytes: this.counted.bytes,
+      layout: `${this.tier.name} · ${where}one folder per month (YYYY-MM)`,
+      consoleUrl: this.consoleUrl(this.prefix),
     };
   }
 
@@ -254,7 +323,9 @@ class S3Dest {
     const region = await this.region(signal);
     await this.request('PUT', `${this.prefix}.photos-backup-test.txt`, { headers: { 'content-type': 'text/plain' }, body: `connection test ${new Date().toISOString()}`, signal });
     await this.request('GET', '', { query: { 'list-type': '2', prefix: this.prefix, 'max-keys': '1' }, signal });
-    return { ok: true, message: `Connected. Bucket "${this.cfg.bucket}" in ${region}: writing and listing both work.`, region };
+    const tier = this.tier.id === 'STANDARD' ? '' : ` New files go in as ${this.tier.name}.`;
+    if (this.r2) return { ok: true, message: `Connected. R2 bucket "${this.cfg.bucket}": writing and listing both work.${tier}` };
+    return { ok: true, message: `Connected. Bucket "${this.cfg.bucket}" in ${region}: writing and listing both work.${tier}`, region };
   }
 
   noteUploaded(bytes) { if (this.counted) { this.counted.files++; this.counted.bytes += bytes; } }
@@ -270,6 +341,8 @@ const AZ_ERRORS = {
   AuthorizationFailure: 'Azure refused the request. The storage account may block public network access or this IP.',
   ContainerNotFound: 'There is no such container. Check the URL.',
   AuthorizationResourceTypeMismatch: 'This SAS URL is not for a container. Generate it from the container\'s "Shared access tokens".',
+  InvalidHeaderValue: 'Azure refused the access tier. Archive needs a Standard general-purpose v2 account with LRS, GRS or RA-GRS redundancy.',
+  FeatureNotSupportedForAccount: 'This storage account can\'t use that access tier. Archive needs LRS, GRS or RA-GRS redundancy: pick Cold instead, or another account.',
 };
 
 export function parseSas(sasUrl) {
@@ -282,20 +355,26 @@ export function parseSas(sasUrl) {
   return { base: u.origin + u.pathname.replace(/\/$/, ''), sas: u.search, perms, missing, expiry, account: u.hostname.split('.')[0], container: u.pathname.split('/').filter(Boolean).at(-1) };
 }
 
+const AZ_VERSION = '2021-12-02';
+
 class AzureDest {
   constructor(cfg) {
     this.kind = 'azure';
     this.sasUrl = cfg.sasUrl;
     this.prefix = normPrefix(cfg.prefix);
+    this.tier = tierOf('azure', cfg.tier);
   }
   get p() { return (this._p ??= parseSas(this.sasUrl)); }
   label() { return `${this.p.account}/${this.p.container}/${this.prefix}`; }
 
   async request(method, url, init = {}) {
-    const r = await call(url, { method, ...init, headers: { 'x-ms-version': '2021-08-06', ...(init.headers || {}) } });
+    // 2021-12-02 is the first version that knows the Cold tier.
+    const { okCodes, ...rest } = init;
+    const r = await call(url, { method, ...rest, headers: { 'x-ms-version': AZ_VERSION, ...(init.headers || {}) } });
     if (!r.ok) {
       const text = await r.text().catch(() => '');
-      const code = text ? tag(xml(text), 'Code') : r.headers.get('x-ms-error-code');
+      const code = (text ? tag(xml(text), 'Code') : null) || r.headers.get('x-ms-error-code');
+      if (okCodes?.includes(code)) return r;
       const fatal = r.status === 403 || r.status === 404 || r.status === 400;
       throw new DestError(AZ_ERRORS[code] || `Azure answered ${r.status}${code ? ` ${code}` : ''}`, { fatal, retry: r.status >= 500 || r.status === 429 });
     }
@@ -306,10 +385,11 @@ class AzureDest {
 
   async put(it, got, signal) {
     const name = objectName(this.prefix, it, got);
-    await this.request('PUT', this.blobUrl(name), {
-      headers: { 'x-ms-blob-type': 'BlockBlob', 'content-type': got.type || 'application/octet-stream' },
-      body: got.blob, signal,
-    });
+    const headers = { 'x-ms-blob-type': 'BlockBlob', 'content-type': got.type || 'application/octet-stream' };
+    if (this.tier.id) headers['x-ms-access-tier'] = this.tier.id;
+    // An archived blob can't be overwritten. Same name = the same photo already
+    // stored (an earlier try whose answer got lost), so that counts as done.
+    await this.request('PUT', this.blobUrl(name), { headers, body: got.blob, signal, okCodes: ['BlobArchived'] });
     return { display: `${this.p.account}/${this.p.container}/${name}`, open: null };
   }
 
@@ -336,7 +416,7 @@ class AzureDest {
     const exp = this.p.expiry;
     return {
       title: 'Backing up to Azure Blob Storage', path: this.label(), files: this.counted.files, bytes: this.counted.bytes,
-      layout: `one folder per month (YYYY-MM)${exp ? ` · access expires ${exp.toISOString().slice(0, 10)}` : ''}`,
+      layout: `${this.tier.id ? `${this.tier.name} tier · ` : ''}one folder per month (YYYY-MM)${exp ? ` · access expires ${exp.toISOString().slice(0, 10)}` : ''}`,
       consoleUrl: 'https://portal.azure.com/#browse/Microsoft.Storage%2FStorageAccounts',
     };
   }
@@ -348,12 +428,22 @@ class AzureDest {
       throw new DestError(`This SAS URL is missing ${p.missing.map((x) => names[x]).join(', ')} permission${p.missing.length > 1 ? 's' : ''}. Generate a new one with Read, Add, Create, Write and List ticked.`, { fatal: true });
     }
     if (p.expiry && p.expiry < new Date()) throw new DestError(`This SAS URL expired on ${p.expiry.toISOString().slice(0, 10)}. Generate a new one with a later expiry.`, { fatal: true });
+    // Archive needs LRS/GRS/RA-GRS. Ask the account what it is; carry on if it won't say.
+    if (this.tier.id === 'Archive') {
+      const a = await call(`${p.base}${p.sas}&restype=account&comp=properties`, { method: 'GET', headers: { 'x-ms-version': AZ_VERSION }, signal }).catch(() => null);
+      const sku = a?.ok ? a.headers.get('x-ms-sku-name') || '' : '';
+      if (/ZRS|Premium/i.test(sku)) throw new DestError(`This storage account is ${sku.replace('_', ' ')}, which can't use the Archive tier (only LRS, GRS or RA-GRS can). Pick Cold, or use another storage account.`, { fatal: true });
+    }
+    // The test file goes in as Hot when a tier is picked: an archived test file
+    // couldn't be overwritten by the next test.
     await this.request('PUT', this.blobUrl(`${this.prefix}.photos-backup-test.txt`), {
-      headers: { 'x-ms-blob-type': 'BlockBlob', 'content-type': 'text/plain' }, body: `connection test ${new Date().toISOString()}`, signal,
+      headers: { 'x-ms-blob-type': 'BlockBlob', 'content-type': 'text/plain', ...(this.tier.id ? { 'x-ms-access-tier': 'Hot' } : {}) },
+      body: `connection test ${new Date().toISOString()}`, signal,
     });
     await this.request('GET', `${p.base}${p.sas}&restype=container&comp=list&maxresults=1`, { signal });
     const soon = p.expiry && p.expiry - Date.now() < 14 * 86400_000;
-    return { ok: true, message: `Connected to container "${p.container}" in storage account "${p.account}": writing and listing both work.${soon ? ` Note: access expires ${p.expiry.toISOString().slice(0, 10)}; a full backup may take longer.` : ''}` };
+    const tier = this.tier.id ? ` New files go in as ${this.tier.name}.` : '';
+    return { ok: true, message: `Connected to container "${p.container}" in storage account "${p.account}": writing and listing both work.${tier}${soon ? ` Note: access expires ${p.expiry.toISOString().slice(0, 10)}; a full backup may take longer.` : ''}` };
   }
 
   noteUploaded(bytes) { if (this.counted) { this.counted.files++; this.counted.bytes += bytes; } }

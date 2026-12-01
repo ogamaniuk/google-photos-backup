@@ -60,7 +60,9 @@ Steps:
 4. **Region:** one near you.
 5. **Performance:** Standard.
 6. **Redundancy:** Locally-redundant storage (LRS) is the cheapest. Choose a
-   geo-redundant option if you want a copy in a second region.
+   geo-redundant option if you want a copy in a second region. To use the
+   Archive tier, pick LRS, GRS or RA-GRS (zone-redundant options cannot
+   archive).
 7. Optional: on **Advanced**, set **Access tier** to **Cool**. It costs less to
    store and more to read back.
 8. **Review + create** → **Create**.
@@ -101,6 +103,8 @@ account key access** to **Enabled**, save, and try again.
    Or pick **Azure**, paste it into the **Blob SAS URL** field and press
    **Test connection**.
 3. **Folder** is `google-photos/` unless you change it.
+4. Optional: pick an **Access tier**. See
+   [Choosing an access tier](#choosing-an-access-tier).
 
 Test connection writes one small file, `google-photos/.photos-backup-test.txt`,
 and lists the folder. When it says **Connected**, press **Start backup**.
@@ -115,6 +119,74 @@ and lists the folder. When it says **Connected**, press **Start backup**.
 | Azure rejected the SAS URL | Copy the whole Blob SAS URL again. |
 | This SAS URL is not for a container | Generate it from the container's **Shared access tokens**, not the account's. |
 | Azure refused the request | The storage account may block public network access or your IP. Check **Networking**. |
+| This storage account is … which can't use the Archive tier | Pick Cold, or use a storage account with LRS, GRS or RA-GRS redundancy. |
+
+## Choosing an access tier
+
+Under the fields there is an **Access tier** picker. The line under it shows
+what your library would cost a month in that tier, how files come back, and
+the minimum days each file is billed for.
+
+The default is **Account default**: each file gets the storage account's own
+tier. The Deploy to Azure template sets the account to Cool.
+
+| Tier | About $/TB a month | Min. days | Getting files back |
+|---|---|---|---|
+| Hot | 18 | none | Right away |
+| Cool | 10 | 30 | Right away, fee per GB read |
+| Cold | 4.50 | 90 | Right away, fee per GB read |
+| Archive | 1 | 180 | Rehydrate first: up to 15 hours (under 1 hour at high priority) |
+
+Prices are approximate East US list prices with LRS redundancy. Check the
+[Azure Blob Storage pricing page](https://azure.microsoft.com/pricing/details/storage/blobs/)
+for your region and redundancy.
+
+- For a just-in-case copy you hope never to need, **Archive** is the
+  cheapest. Getting files back takes hours and costs extra.
+- **Archive works only on storage accounts with LRS, GRS or RA-GRS
+  redundancy.** Not ZRS, GZRS or RA-GZRS, and not premium accounts.
+  **Test connection** checks the account and says so plainly. The template's
+  default, `Standard_LRS`, works.
+- A file deleted or moved to another tier before its minimum days is still
+  billed for the rest of them.
+- The same SAS permissions work for every tier (Read, Add, Create, Write,
+  List).
+- An archived file cannot be overwritten. If the extension finds one with the
+  same name, it counts it as already backed up.
+- Changing the tier only affects files uploaded afterwards. Files already
+  copied keep their tier, and progress is not reset. To move files already in
+  the container, use **Lifecycle management** on the storage account.
+- Resume and "already backed up" work with every tier: listing works on
+  archived files too.
+- When a tier is picked, the connection-test file is written as Hot, so
+  testing again never pays an archive minimum.
+
+## Getting archived files back
+
+Files in Hot, Cool and Cold download like any other file. Files in
+**Archive** must be rehydrated first: you change their tier to Hot or Cool,
+wait, then download.
+
+In the Azure portal:
+
+1. Open the storage account → **Containers** → your container, and select the
+   files.
+2. **Change tier** → **Hot** or **Cool**.
+3. **Rehydrate priority:** **Standard** (up to 15 hours) or **High** (usually
+   under 1 hour, costs more). Click **Save**.
+4. Wait until the files' tier shows Hot or Cool, then download them.
+
+With the Azure CLI, one file at a time:
+
+```
+az storage blob set-tier --account-name ACCOUNT --container-name photos-backup --name google-photos/2024-07/FILE --tier Hot --rehydrate-priority Standard
+```
+
+Rehydration and downloads cost money (per GB read and per operation, plus
+data transfer out), and moving a file out of Archive before 180 days is billed
+as if it stayed. Check the
+[Azure Blob Storage pricing page](https://azure.microsoft.com/pricing/details/storage/blobs/)
+first.
 
 ## Revoke access afterwards
 
@@ -138,13 +210,14 @@ Azure charges you directly. You pay for:
 
 - **Storage,** per GB per month. A library of about 52,000 items was about
   340 GB. The price depends on region, redundancy (LRS, GRS) and access tier
-  (Hot, Cool).
+  (Hot, Cool, Cold, Archive).
 - **Operations:** one write per file, plus list operations on every Start and
   Resume.
 - **Data transfer out,** if you download your files from Azure later.
 
-The Cool tier has a minimum storage period and higher read charges. Check
-current pricing on the
+The cheaper tiers have minimum storage periods and higher read charges. See
+[Choosing an access tier](#choosing-an-access-tier). Check current pricing on
+the
 [Azure Blob Storage pricing page](https://azure.microsoft.com/pricing/details/storage/blobs/)
 before you choose. Setting a budget alert in Azure Cost Management is a good
 idea.

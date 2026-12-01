@@ -95,16 +95,17 @@
   <div class="side">
   <section class="card dest-card" id="destCard">
     <div class="card-head"><h2>Back up to</h2><span id="destOk" class="dest-ok" hidden>✓ Connected</span><span id="destOwn" class="hint">your own storage, your own keys</span></div>
-    <div class="seg seg3" role="radiogroup" id="destKinds" aria-label="Back up to">
+    <div class="seg" role="radiogroup" id="destKinds" aria-label="Back up to">
       <button type="button" data-kind="s3" role="radio">AWS S3</button>
       <button type="button" data-kind="azure" role="radio">Azure</button>
+      <button type="button" data-kind="r2" role="radio" title="Cloudflare R2">R2</button>
       <button type="button" data-kind="local" role="radio">This PC</button>
     </div>
     <p class="hint" id="destPick">Pick where your copies go, or paste your key below.</p>
 
     <div class="drop" id="dropBox">
       <label class="drop-label" for="pasteKey">Paste or drop your key here</label>
-      <textarea id="pasteKey" rows="2" spellcheck="false" autocomplete="off" placeholder="Azure Blob SAS URL, or AWS access key ID and secret"></textarea>
+      <textarea id="pasteKey" rows="2" spellcheck="false" autocomplete="off" placeholder="Azure Blob SAS URL, AWS access key ID and secret, or the R2 token page"></textarea>
       <div class="drop-foot">
         <span class="hint">or drop the access-key <b>.csv</b> AWS gave you · <button type="button" class="link-btn" id="pickFile">choose file</button></span>
         <input type="file" id="keyFile" accept=".csv,text/csv,text/plain" hidden>
@@ -132,6 +133,8 @@
         <label class="field stacked"><span class="fname">Region</span><input id="s3Region" spellcheck="false" autocomplete="off" placeholder="found automatically"></label>
         <label class="field stacked"><span class="fname">Folder</span><input id="s3Prefix" spellcheck="false" autocomplete="off"></label>
       </div>
+      <label class="field stacked"><span class="fname">Storage class</span><select id="s3Class"></select></label>
+      <p class="tier-hint" id="s3ClassHint"></p>
     </div>
 
     <div class="dest-form" data-form="azure" hidden>
@@ -152,6 +155,27 @@
       </details>
       <label class="field stacked"><span class="fname">Blob SAS URL</span><input id="azSas" type="password" spellcheck="false" autocomplete="off" placeholder="https://account.blob.core.windows.net/photos-backup?sv=…"></label>
       <label class="field stacked"><span class="fname">Folder</span><input id="azPrefix" spellcheck="false" autocomplete="off"></label>
+      <label class="field stacked"><span class="fname">Access tier</span><select id="azClass"></select></label>
+      <p class="tier-hint" id="azClassHint"></p>
+    </div>
+
+    <div class="dest-form" data-form="r2" hidden>
+      <details class="guide" id="guideR2">
+        <summary>Where do I find these? <span class="hint">about 3 minutes</span></summary>
+        <ol>
+          <li><b>Turn on R2.</b> <a href="https://dash.cloudflare.com/?to=/:account/r2/overview" target="_blank" rel="noopener">Open Cloudflare → R2 Object Storage</a>. The first time, Cloudflare asks for a payment method; the first 10 GB a month are free.</li>
+          <li><b>Create a bucket.</b> <i>Create bucket</i>, any name (for example <code>yourname-photos-backup</code>), location <i>Automatic</i>, default storage class <i>Standard</i>.</li>
+          <li><b>Create a key for that bucket only.</b> <a href="https://dash.cloudflare.com/?to=/:account/r2/api-tokens" target="_blank" rel="noopener">Open R2 → Manage API tokens</a> → <i>Create Account API token</i>. Permissions: <b>Object Read &amp; Write</b>. Under <i>Specify bucket(s)</i> pick only your backup bucket. Create.</li>
+          <li><b>Copy the keys.</b> The next page shows the <b>Access Key ID</b>, the <b>Secret Access Key</b> (shown only once) and the endpoint <code>https://&lt;account id&gt;.r2.cloudflarestorage.com</code>. Select that whole part of the page, copy, and paste it into the box above. Then type your bucket name.</li>
+        </ol>
+      </details>
+      <label class="field stacked"><span class="fname">S3 endpoint or account ID</span><input id="r2Endpoint" spellcheck="false" autocomplete="off" placeholder="https://…r2.cloudflarestorage.com"></label>
+      <label class="field stacked"><span class="fname">Bucket name</span><input id="r2Bucket" spellcheck="false" autocomplete="off" placeholder="yourname-photos-backup"></label>
+      <label class="field stacked"><span class="fname">Access Key ID</span><input id="r2Key" spellcheck="false" autocomplete="off"></label>
+      <label class="field stacked"><span class="fname">Secret Access Key</span><input id="r2Secret" type="password" spellcheck="false" autocomplete="off"></label>
+      <label class="field stacked"><span class="fname">Folder</span><input id="r2Prefix" spellcheck="false" autocomplete="off"></label>
+      <label class="field stacked"><span class="fname">Storage class</span><select id="r2Class"></select></label>
+      <p class="tier-hint" id="r2ClassHint"></p>
     </div>
 
     <div class="dest-form" data-form="local" hidden>
@@ -163,7 +187,7 @@
       <button type="button" class="btn" id="btnTest">Test connection</button>
       <span id="testResult" class="test-result" role="status"></span>
     </div>
-    <p class="hint keys-note" id="keysNote" hidden>Keys stay in this browser and go only to AWS or Azure. Give them access to this one bucket or container only.</p>
+    <p class="hint keys-note" id="keysNote" hidden>Keys stay in this browser and go only to your AWS, Azure or Cloudflare storage. Give them access to this one bucket or container only.</p>
   </section>
 
   <section class="card settings">

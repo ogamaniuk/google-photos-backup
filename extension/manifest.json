@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Photos Backup for Google Photos",
   "short_name": "Photos Backup",
-  "version": "0.5.0",
-  "description": "Copy your whole Google Photos library, original files, to your own AWS S3 bucket or Azure container. Your keys, no middleman.",
+  "version": "0.6.0",
+  "description": "Copy your whole Google Photos library, original files, to your own AWS S3, Azure or Cloudflare R2 storage. Your keys, no middleman.",
   "homepage_url": "https://github.com/ogamaniuk/google-photos-backup",
   "icons": {
     "16": "icons/icon-16.png",
@@ -23,6 +23,7 @@
     "https://lh3.google.com/*",
     "https://*.amazonaws.com/*",
     "https://*.blob.core.windows.net/*",
+    "https://*.r2.cloudflarestorage.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],

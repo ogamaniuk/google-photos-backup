@@ -15,12 +15,15 @@ Supported versions: the latest release only.
 
 ## How the extension handles keys
 
-- Your AWS access key and secret, or your Azure SAS URL, are stored in the
-  extension's local storage in your browser profile (`chrome.storage.local`).
-- They are sent only to AWS (`*.amazonaws.com`) or Azure
-  (`*.blob.core.windows.net`), over HTTPS, to upload and list your files.
-- AWS requests are signed in the browser with Signature Version 4. The secret
-  itself is never sent.
+- Your AWS access key and secret, your Cloudflare R2 Access Key ID and
+  Secret Access Key, or your Azure SAS URL, are stored in the extension's
+  local storage in your browser profile (`chrome.storage.local`).
+- They are sent only to AWS (`*.amazonaws.com`), Azure
+  (`*.blob.core.windows.net`) or your R2 endpoint
+  (`<account id>.r2.cloudflarestorage.com`), over HTTPS, to upload and list
+  your files.
+- AWS and R2 requests are signed in the browser with Signature Version 4. The
+  secret itself is never sent.
 - The keys are **not encrypted at rest**. A browser extension has nowhere safe
   to keep a secret that it must use without asking you every time.
 
@@ -60,6 +63,20 @@ Give the extension the smallest key that works, and plan to revoke it.
   warns when it expires within 14 days.
 - To revoke a SAS URL early, rotate the storage account key that signed it.
   See [docs/setup-azure.md](docs/setup-azure.md).
+
+**Cloudflare R2**
+
+- Create an R2 API token just for this backup: **Object Read & Write**,
+  limited to the one backup bucket under **Specify bucket(s)**. Not an Admin
+  token, and not one for all buckets.
+- As with S3, that token can overwrite files in the bucket, and it can also
+  delete them; R2 has no narrower write permission. R2's bucket lock rules can
+  stop files under a prefix from being overwritten or deleted for a set time.
+  The extension has not been tested with them, and Test connection rewrites
+  its test file in the backup folder, so a rule over the whole folder may make
+  the test fail.
+- Delete the token when the backup is finished, and create a new one when you
+  need it again. See [docs/setup-r2.md](docs/setup-r2.md).
 
 ## Threat notes
 
