@@ -120,15 +120,15 @@ them at a synced copy of the bucket or use the local-folder receiver.
 
 ### Before launching
 
-1. **The release has to exist** (same blocker as Show HN): tag `v0.6.0` and
-   publish `dist/photos-backup-extension-0.6.0.zip` on GitHub Releases.
-2. **Better: wait for the Chrome Web Store listing.** Product Hunt visitors
-   are mostly not developers. "Developer mode, Load unpacked" loses most of
-   them. Launch HN first (developers, feedback), Product Hunt once the store
-   link works.
-3. **Upload the video to YouTube** (unlisted is fine). Product Hunt's gallery
-   takes a YouTube link, not a file. The file is
-   `dist/photos-backup-launch.mp4` (also in `C:\Users\alex\Videos`).
+1. Done 2026-12-01: release v0.6.0 is live at
+   https://github.com/ogamaniuk/google-photos-backup/releases/tag/v0.6.0
+2. **Wait for the Chrome Web Store listing.** Product Hunt visitors are
+   mostly not developers, and "Developer mode, Load unpacked" loses most of
+   them. The draft is saved unscheduled until the store link works (decided
+   2026-12-01). Launch HN first.
+3. Done 2026-12-01: the video is on YouTube, unlisted on the KitCut HQ
+   channel, https://youtu.be/gZX0UwQ36y0, and attached to the draft at
+   https://www.producthunt.com/posts/new/PDCI466G4FIKCYVXBSAL57JRQFDAT6AWC7
 4. Schedule the launch for 12:01 am US Pacific, Tuesday to Thursday. The
    Product Hunt day runs midnight to midnight Pacific.
 5. Post the maker comment below as soon as it goes live, and answer every
