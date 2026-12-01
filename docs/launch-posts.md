@@ -339,7 +339,7 @@ the comments (no "Google bans everyone", no guesses about why).
 
 **Title:**
 
-> Google can delete 20 years of your photos with one automated "no", and there's nobody to call. So I had Claude Code build the exit door in a day.
+> Google can automatically block your account and take 20 years of your photos with it. There's nobody to call. So I built a Chrome extension with Claude Code that backs it all up to AWS, Azure or Cloudflare.
 
 **Body:**
 
