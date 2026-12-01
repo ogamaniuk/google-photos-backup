@@ -1,7 +1,7 @@
-{
+﻿{
   "manifest_version": 3,
   "name": "Google Photos Backup (POC)",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Copies your Google Photos originals to storage you own: your AWS S3 bucket, Azure container, or this computer.",
   "permissions": [
     "storage",

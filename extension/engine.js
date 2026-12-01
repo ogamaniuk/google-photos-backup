@@ -295,6 +295,31 @@ export class Engine extends EventTarget {
     return marked.length;
   }
 
+  // Progress belongs to one destination. When the user points the backup
+  // somewhere else, keep the library scan but start copying over for the new
+  // place; reconcile() then skips whatever that place already holds.
+  async switchDestinationIfChanged() {
+    if (this.src.simulatedUpload || !this.dest) return;
+    const id = `${this.settings.destination.kind}:${this.dest.label()}`;
+    // Backups from before this was tracked could only have gone to this PC.
+    const anyDone = [...this.items.values()].some((it) => it.status === 'done');
+    const prev = this.meta.destId ?? (anyDone ? 'local:This computer' : null);
+    if (prev && prev !== id) {
+      const changed = [];
+      for (const it of this.items.values()) {
+        if (it.status === 'done' || it.status === 'failed') {
+          it.status = 'pending'; it.attempts = 0; delete it.error; delete it.doneAt; delete it.fromDestination;
+          changed.push(it);
+        }
+      }
+      if (changed.length) await store.putItems(changed);
+      this.meta.activeMs = 0;
+      this.addLog(`New destination (${this.dest.label()}): copying everything there; the library scan is kept.`);
+    }
+    this.meta.destId = id;
+    await this.saveMeta();
+  }
+
   async start() {
     if (!this.src.simulatedUpload && !this.dest) {
       this.note = 'Choose where to back up first (Settings → Back up to), then press Start.';
@@ -319,6 +344,7 @@ export class Engine extends EventTarget {
       return;
     }
     this.failStreak = 0; this.runOk = 0;
+    await this.switchDestinationIfChanged();
     try { await this.reconcile(); } catch (e) {
       this.note = `Can't use the destination: ${e.message}`; this.emit(); return;
     }
