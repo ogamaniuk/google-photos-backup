@@ -58,7 +58,7 @@ export function summarize(items, { wanted } = {}) {
   for (const it of items) {
     const t = it.taken;
     let b;
-    if (t >= lo && t < hi) b = cur;
+    if (t && t >= lo && t < hi) b = cur; // `t &&`: null >= 0 is true in JS
     else if (typeof t === 'number' && t && Number.isFinite(t)) {
       const ym = ymOf(t);
       if (ym < MIN_YEAR * 12 || ym > maxYm) b = unknown;

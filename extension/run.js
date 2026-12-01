@@ -429,7 +429,8 @@ async function renderDates() {
   if ($('viewDates').hidden) return;
   try {
     timeline ??= await import('./timeline.js');
-    timeline.renderTimeline($('timeline'), engine.items.values(), {});
+    // Same "wanted" rule as the overview, so totals match when videos are off.
+    timeline.renderTimeline($('timeline'), engine.items, { wanted: (it) => engine.wanted(it) });
   } catch (e) {
     $('timeline').textContent = `This view isn't available yet (${e.message}).`;
   }

@@ -32,8 +32,8 @@
 .tl-sw-empty { border: 1.5px dashed var(--line); }
 
 /* ---------- grid ---------- */
-.tl-grid { display: flex; flex-direction: column; gap: 6px; }
-.tl-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.tl-grid { display: flex; flex-direction: column; gap: 14px; }
+.tl-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .tl-cells { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
 
 /* Month names stay visible while scrolling a long library. */
@@ -106,7 +106,7 @@
 }
 
 /* Items without a date: one wide button instead of twelve months. */
-.tl-row-unknown { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tl-row-unknown { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 .tl-row-unknown .tl-year { font-size: 14px; }
 .tl-cell-wide {
   grid-column: 1 / -1; height: auto; min-height: 30px; padding: 4px 10px; text-align: left;
@@ -116,6 +116,7 @@
 
 /* ---------- wide: year header in its own column ---------- */
 @container tl (min-width: 560px) {
+  .tl-grid { gap: 6px; }
   .tl-row { grid-template-columns: 172px minmax(0, 1fr); gap: 14px; align-items: end; }
   .tl-cells { gap: 4px; }
   .tl-head .tl-yhead { display: block; }

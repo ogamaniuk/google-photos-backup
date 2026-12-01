@@ -101,7 +101,9 @@ function makeLibrary() {
   const doneUpTo = Math.floor(order.length * 0.3);
   order.forEach((it, i) => {
     if (i < doneUpTo) {
-      if (rnd() < 0.003) { it.status = 'failed'; it.attempts = 3; }
+      // a sprinkle of failures, in a few months only (a bad day, a corrupt album)
+      const bad = new Date(it.taken).getUTCMonth() % 5 === 1 && new Date(it.taken).getUTCFullYear() % 2 === 0;
+      if (bad && rnd() < 0.008) { it.status = 'failed'; it.attempts = 3; }
       else finish(it);
     } else if (i < doneUpTo + 3) it.status = 'active';
   });
@@ -155,12 +157,12 @@ let qi = 3; // queue[0..2] are 'active'
 function tick() {
   for (const it of queue.slice(0, qi)) {
     if (it.status !== 'active') continue;
-    if (rnd() < 0.01) { it.status = 'failed'; it.attempts = 3; } else finish(it);
+    finish(it);
   }
   for (let k = 0; k < 40 && qi < queue.length; k++, qi++) {
     // most of these finished within the second; the last 3 are still copying
     const it = queue[qi];
-    if (k < 37) { if (rnd() < 0.004) { it.status = 'failed'; it.attempts = 3; } else finish(it); }
+    if (k < 37) { if (rnd() < 0.0015) { it.status = 'failed'; it.attempts = 3; } else finish(it); }
     else it.status = 'active';
   }
   const t = performance.now();
