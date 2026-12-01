@@ -1,8 +1,8 @@
 # Launch posts (drafts)
 
 Drafts for Show HN, Product Hunt, X and Reddit (r/googlephotos, r/selfhosted, r/ClaudeCode). Before posting: check every number against
-the README, check the links, and replace "coming soon" if the store listings
-are live. No fake quotes, no invented user counts, no claims about why Google
+the README and check the links. There is no store listing: install is
+from the GitHub release zip. No fake quotes, no invented user counts, no claims about why Google
 does anything.
 
 Repo: https://github.com/ogamaniuk/google-photos-backup
@@ -20,8 +20,8 @@ Repo: https://github.com/ogamaniuk/google-photos-backup
    with the 0.6.0 CHANGELOG entry as the notes.
 2. Install that zip with Load unpacked in a clean browser profile and run a
    few hundred items to a bucket, so the first person to try it does too.
-3. If the Chrome Web Store or Edge listing is live, replace the install line
-   in the text below with the store link.
+3. There is no store listing (owner decided 2026-12-01); the install line
+   below points at the release zip.
 4. Post Tuesday to Thursday, about 8 to 10 am US Pacific, from your own HN
    account, and keep the next 3 to 4 hours free to answer comments.
 5. Never ask anyone to upvote or share the HN link for votes; HN detects it
@@ -60,7 +60,7 @@ Paste into the text box together with the URL.
 >
 > Limits: files over about 2 GB may fail; Live Photos are still image only; albums, captions and favorites are not exported yet; edits after backup are not re-copied. It is not affiliated with Google, and Google's terms discourage automated access, so use it on your own account and at your own judgement.
 >
-> Install is from the release zip for now (Developer mode, Load unpacked); Chrome Web Store and Edge Add-ons listings are coming soon. I'd like to hear where setup is confusing, and whether people want B2, MinIO or Firefox next.
+> Install is from the release zip (Developer mode, Load unpacked); I'm not putting it in the Chrome Web Store. I'd like to hear where setup is confusing, and whether people want B2, MinIO or Firefox next.
 
 ### Answers to likely questions
 
@@ -122,10 +122,9 @@ them at a synced copy of the bucket or use the local-folder receiver.
 
 1. Done 2026-12-01: release v0.6.0 is live at
    https://github.com/ogamaniuk/google-photos-backup/releases/tag/v0.6.0
-2. **Wait for the Chrome Web Store listing.** Product Hunt visitors are
-   mostly not developers, and "Developer mode, Load unpacked" loses most of
-   them. The draft is saved unscheduled until the store link works (decided
-   2026-12-01). Launch HN first.
+2. **No store listing** (owner decided 2026-12-01): install is from the
+   release zip, so say that plainly in the first comment. Pick the launch
+   day; the draft is saved unscheduled.
 3. Done 2026-12-01: the video is on YouTube, unlisted on the KitCut HQ
    channel, https://youtu.be/gZX0UwQ36y0, and attached to the draft at
    https://www.producthunt.com/posts/new/PDCI466G4FIKCYVXBSAL57JRQFDAT6AWC7
@@ -152,8 +151,8 @@ them at a synced copy of the bucket or use the local-folder receiver.
 
 > A free, open-source Chrome/Edge extension that copies your whole Google Photos library, as original files, to your own AWS S3, Azure or Cloudflare R2 storage. Your keys; files go straight from your browser to your bucket. No server in between.
 
-**Links:** https://github.com/ogamaniuk/google-photos-backup, plus the Chrome
-Web Store and Edge Add-ons links once they are live.
+**Links:** https://github.com/ogamaniuk/google-photos-backup (no store
+listing).
 
 **Topics:** Chrome Extensions, Open Source, Privacy. Alternates: Photography,
 Developer Tools.
@@ -289,7 +288,7 @@ github.com/ogamaniuk/google-photos-backup
 >
 > Free and MIT licensed: https://github.com/ogamaniuk/google-photos-backup
 >
-> Install is from the release zip for now (Developer mode → Load unpacked); Chrome Web Store and Edge listings are coming. Happy to answer questions, and I would like to hear where the setup is confusing.
+> Install is from the release zip (Developer mode → Load unpacked). It's not in the Chrome Web Store. Happy to answer questions, and I would like to hear where the setup is confusing.
 
 ---
 

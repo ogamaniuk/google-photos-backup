@@ -72,10 +72,8 @@ the item, so two files called `IMG_0001.JPG` never overwrite each other.
 
 ## Install
 
-**Chrome Web Store:** coming soon.
-**Microsoft Edge Add-ons:** coming soon.
-
-Until then, install from the release zip:
+It is not in the Chrome Web Store and won't be. Install it from the release
+zip (about a minute):
 
 1. Download `photos-backup-extension-<version>.zip` from
    [Releases](https://github.com/ogamaniuk/google-photos-backup/releases).

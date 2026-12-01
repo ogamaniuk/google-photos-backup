@@ -108,6 +108,10 @@ has never used AWS, Azure or Cloudflare doing setup from the docs alone.
 
 ## 5. Store submissions
 
+**Not planned (owner, 2026-12-01):** no Chrome Web Store submission; the
+extension ships as the GitHub release zip. The items below stay for
+reference only.
+
 - [ ] **Chrome Web Store:** developer account registered (one-time
       registration fee), verified contact email set in the dashboard.
 - [ ] **Edge Add-ons:** Partner Center account registered.
