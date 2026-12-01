@@ -201,7 +201,7 @@ function mount(container) {
     item(sw('tl-sw-done'), 'Done'),
     item(sw('tl-sw-failed'), 'Failed'),
     item(sw('tl-sw-empty'), 'No photos'),
-    el('span', 'tl-lg tl-lg-hint', 'Taller = more photos that month'),
+    el('span', 'tl-lg tl-lg-hint', 'Number = % of that month backed up'),
   );
   container.append(st.summary, st.legend, st.grid, st.empty, st.pop);
 
@@ -261,9 +261,10 @@ function buildRows(st, sum) {
       btn.type = 'button';
       btn.tabIndex = -1;
       btn.setAttribute('aria-describedby', st.pop.id);
-      btn.append(el('span', 'tl-tank'), el('span', 'tl-flag'));
+      const pctEl = el('span', 'tl-pct');
+      btn.append(el('span', 'tl-tank'), el('span', 'tl-flag'), pctEl);
       btn.firstChild.append(el('span', 'tl-fill'));
-      const cell = { btn, year: y.year, month: m, key: '', sig: '', c: null, label: '' };
+      const cell = { btn, pctEl, year: y.year, month: m, key: '', sig: '', c: null, label: '' };
       st.byBtn.set(btn, cell);
       row.cells.push(cell);
       row.cellsEl.append(btn);
@@ -324,13 +325,14 @@ function updateYearHead(st, row, y) {
 function updateCell(st, cell, c, maxMonth) {
   cell.c = c;
   const state = stateOf(c);
-  // Height hints at volume (square root, so small months still show);
-  // the colour and fill carry done / not done.
-  const h = c.total ? Math.round((0.34 + 0.66 * Math.sqrt(c.total / (maxMonth || 1))) * 100) / 100 : 0;
+  // Every month card is full height so its percentage fits; colour and fill
+  // carry done / not done, the count is in the details popover.
+  const h = c.total ? 1 : 0;
+  const pctText = c.total ? `${state === 'done' ? 100 : Math.floor((c.done / c.total) * 100)}` : '';
   let p = state === 'done' ? 1 : c.total ? c.done / c.total : 0;
   if (p > 0 && p < 0.06) p = 0.06; // a sliver stays visible
   p = Math.round(p * 100) / 100;
-  const key = `${state}|${h}|${p}|${c.failed ? 1 : 0}|${c.active ? 1 : 0}`;
+  const key = `${state}|${h}|${p}|${c.failed ? 1 : 0}|${c.active ? 1 : 0}|${pctText}`;
   if (key !== cell.key) {
     cell.key = key;
     const b = cell.btn;
@@ -339,6 +341,11 @@ function updateCell(st, cell, c, maxMonth) {
     b.style.setProperty('--p', p);
     b.toggleAttribute('data-failed', !!c.failed);
     b.toggleAttribute('data-active', !!c.active);
+    cell.pctEl.textContent = pctText;
+    if (pctText) cell.pctEl.dataset.sign = '%'; else delete cell.pctEl.dataset.sign;
+    // light text where the dark fill covers the middle of the card
+    cell.pctEl.classList.toggle('tl-pct-on-fill', state === 'done' || p >= 0.5);
+    cell.pctEl.classList.toggle('tl-pct-zero', pctText === '0');
   }
   const sig = `${c.total},${c.done},${c.failed},${c.active},${c.bytes},${c.videos},${c.skipped}`;
   if (sig !== cell.sig) {
