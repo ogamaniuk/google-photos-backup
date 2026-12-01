@@ -162,17 +162,19 @@ Developer Tools.
 
 **Thumbnail** (240×240): `docs/store/producthunt/thumbnail-240.png`
 
-**Gallery** (1270×760, in this order):
+**Gallery** (1270×760, in this order). Real screenshots with callouts on
+top, no made-up screens:
 
-1. `docs/store/producthunt/1-cover.png`: name, tagline, destinations
-2. The video (YouTube link): 38 s, captions, no sound
-3. `docs/store/producthunt/2-overview.png`: "Copies your whole library, as original files"
-4. `docs/store/producthunt/3-by-date.png`: "Watch every month fill in, 2004 to today"
-5. `docs/store/producthunt/4-storage-class.png`: "Pick a storage class and see the monthly cost first"
-6. `docs/store/producthunt/5-setup.png`: "Paste your key: it fills in the form and tests itself"
+1. `docs/store/producthunt/1-overview.png`: the live run of 51,799 items; callouts on the item count and "Back up to"
+2. `docs/store/producthunt/2-by-date.png`: the month grid; callout on the months already copied
+3. The video (YouTube link)
+4. `docs/store/producthunt/3-setup-aws.png`: paste box and the 5-minute guide
+5. `docs/store/producthunt/4-storage-class.png`: storage class and its cost line
+6. `docs/store/producthunt/5-setup-azure.png`: Deploy to Azure button
 
-The video and images 2 and 3 come from a real run on the author's library.
+Images 1 and 2 and the video come from a real run on the author's library.
 The Google account address in them is replaced with "you@gmail.com".
+Images 4 to 6 are the store screenshots (demo data).
 
 ### Maker's first comment
 
@@ -197,23 +199,22 @@ section above (Takeout, rclone, account risk, permissions, keys, EXIF).
 
 ### Video
 
-`dist/photos-backup-launch.mp4`: 1920×1080, 30 fps, 38 s, H.264, no audio,
-4.5 MB. Built from the screen recording of 2026-12-01 08:31 with
-`tools/launch-video/` (rendered on kc-local):
+`dist/photos-backup-launch.mp4`: 1920×1080, 30 fps, 35 s, H.264, no audio,
+4.2 MB. It is the screen recording of 2026-12-01 08:31, full frame, with
+yellow sticker callouts, red boxes and arrows drawn on top
+(`tools/launch-video/`, rendered on kc-local):
 
-| Time | Shows | Caption |
+| Time | Recording | Callouts |
 |---|---|---|
-| 0–3 s | Title card | Photos Backup for Google Photos |
-| 3–8 s | Overview during a real run (51,799 items) | Copies your whole Google Photos library, as original files |
-| 8–16 s | Custom switched to Normal; speed goes up, time left drops (1.5× speed) | Gentle, Normal or Fast: you choose the pace |
-| 16–27 s | By date view, hovering months, scrolling to 2004 | Every month from 2004 to today, filling in as it goes |
-| 27–34 s | Overview again, 7.5 MB/s | Straight to your own S3, Azure, R2 or PC. No server in between. |
-| 34–38 s | End card | Your keys. Your bucket. No middleman. + GitHub link |
+| 0–6 s | Overview during a real run | "Back up your whole Google Photos library"; "51,799 photos and videos, 2004 to 2026"; "Original files, not compressed copies" |
+| 6–14 s | Custom switched to Normal (1.5× speed) | "Gentle, Normal or Fast: you pick the pace"; "Speed up, time left down" |
+| 14–24 s | By date view, scrolling back to 2004 | "Every month from 2004 to today"; "Backed-up months turn green" |
+| 24–31 s | Overview again | "Your own S3, Azure, R2 or a folder. Your keys."; "Straight from your browser to your bucket. No server in between, no tracking." |
+| 31–35 s | Last frame held, dimmed | "Free and open source (MIT)" and the GitHub link |
 
 Edits: browser tabs, address bar and Edge's "started debugging" bar are
 cropped off; the Google account address is tracked frame by frame and
 replaced with "you@gmail.com" (`track.py`).
-
 
 ---
 

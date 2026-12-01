@@ -1,33 +1,5 @@
 #!/bin/bash
 set -e
 cd "$(dirname "$0")"
-K=kit
-if [ ! -f raw_clean.mp4 ] || [ strip.mkv -nt raw_clean.mp4 ]; then
-  ffmpeg -v error -y -i raw.mp4 -i strip.mkv -filter_complex "[0:v]fps=30[a];[a][1:v]overlay=2108:128:shortest=1" -c:v libx264 -preset fast -crf 10 -pix_fmt yuv420p raw_clean.mp4
-fi
-ffmpeg -v error -y -i raw_clean.mp4 \
- -loop 1 -framerate 30 -i $K/bg.png -loop 1 -framerate 30 -i $K/mask.png -i $K/email.png \
- -loop 1 -framerate 30 -t 3 -i $K/intro.png -loop 1 -framerate 30 -t 4.5 -i $K/outro.png \
- -i $K/cap1.png -i $K/cap2.png -i $K/cap3.png -i $K/cap4.png \
- -filter_complex "
- [0:v]split=4[r1][r2][r3][r4];
- [1:v]split=4[b1][b2][b3][b4];
- [2:v]format=gray,split=4[m1][m2][m3][m4];
- [r1]trim=0:6,crop=2405:1239:0:127[c1];
- [c1]setpts=PTS-STARTPTS[s1];
- [r2]trim=15:27.5,crop=2405:1239:0:201[c2];
- [c2]setpts=(PTS-STARTPTS)/1.5[s2];
- [r3]trim=29:40,crop=2405:1239:0:201[c3];
- [c3]setpts=PTS-STARTPTS[s3];
- [r4]trim=44:51.5,crop=2405:1239:0:201[c4];
- [c4]setpts=PTS-STARTPTS[s4];
- $(for i in 1 2 3 4; do echo "[s$i]fps=30,scale=1700:876:flags=lanczos,format=rgba[v$i];[v$i][m$i]alphamerge[a$i];[b$i][a$i]overlay=110:170:shortest=1[o$i];[o$i][$((5+i))]overlay=0:0,format=yuv420p,settb=AVTB,setsar=1[g$i];"; done)
- [4:v]fps=30,format=yuv420p,settb=AVTB,setsar=1[gi];
- [5:v]fps=30,format=yuv420p,settb=AVTB,setsar=1[go];
- [gi][g1]xfade=transition=fade:duration=0.5:offset=2.5[x1];
- [x1][g2]xfade=transition=fade:duration=0.5:offset=8.0[x2];
- [x2][g3]xfade=transition=fade:duration=0.5:offset=15.833[x3];
- [x3][g4]xfade=transition=fade:duration=0.5:offset=26.333[x4];
- [x4][go]xfade=transition=fade:duration=0.5:offset=33.333,fade=t=in:st=0:d=0.4[out]" \
- -map "[out]" -c:v libx264 -preset slow -crf 17 -profile:v high -pix_fmt yuv420p -r 30 -movflags +faststart photos-backup-launch.mp4
-ffprobe -v error -show_entries format=duration:stream=width,height,r_frame_rate -of compact photos-backup-launch.mp4
+ffmpeg -v error -y -i raw_clean.mp4 -loop 1 -framerate 30 -t 35.2 -i ov/a1.png -loop 1 -framerate 30 -t 35.2 -i ov/a2.png -loop 1 -framerate 30 -t 35.2 -i ov/a3.png -loop 1 -framerate 30 -t 35.2 -i ov/b1.png -loop 1 -framerate 30 -t 35.2 -i ov/b2.png -loop 1 -framerate 30 -t 35.2 -i ov/c1.png -loop 1 -framerate 30 -t 35.2 -i ov/c2.png -loop 1 -framerate 30 -t 35.2 -i ov/d1.png -loop 1 -framerate 30 -t 35.2 -i ov/d2.png -loop 1 -framerate 30 -t 35.2 -i ov/e1.png -filter_complex "[0:v]trim=0:6,setpts=PTS-STARTPTS,crop=2405:1239:0:127,scale=1920:989:flags=lanczos,pad=1920:1080:0:45:color=white,drawbox=x=0:y=1034:w=1920:h=46:color=0xf4f5f7:t=fill,fps=30,format=yuv420p,settb=AVTB,setsar=1[s0];[0:v]trim=15:27.5,setpts=(PTS-STARTPTS)/1.5,crop=2405:1239:0:201,scale=1920:989:flags=lanczos,pad=1920:1080:0:45:color=white,drawbox=x=0:y=1034:w=1920:h=46:color=0xf4f5f7:t=fill,fps=30,format=yuv420p,settb=AVTB,setsar=1[s1];[0:v]trim=29:40,setpts=PTS-STARTPTS,crop=2405:1239:0:201,scale=1920:989:flags=lanczos,pad=1920:1080:0:45:color=white,drawbox=x=0:y=1034:w=1920:h=46:color=0xf4f5f7:t=fill,fps=30,format=yuv420p,settb=AVTB,setsar=1[s2];[0:v]trim=44:51.5,setpts=PTS-STARTPTS,crop=2405:1239:0:201,scale=1920:989:flags=lanczos,pad=1920:1080:0:45:color=white,drawbox=x=0:y=1034:w=1920:h=46:color=0xf4f5f7:t=fill,tpad=stop_mode=clone:stop_duration=3.5,fps=30,format=yuv420p,settb=AVTB,setsar=1[s3];[s0][s1]xfade=transition=fade:duration=0.4:offset=5.6[x1];[x1][s2]xfade=transition=fade:duration=0.4:offset=13.533[x2];[x2][s3]xfade=transition=fade:duration=0.4:offset=24.133,format=rgba[b0];[1:v]format=rgba,fade=t=in:st=0.3:d=0.25:alpha=1,fade=t=out:st=5.45:d=0.25:alpha=1[o1];[b0][o1]overlay=0:0:shortest=1[b1];[2:v]format=rgba,fade=t=in:st=1.5:d=0.25:alpha=1,fade=t=out:st=5.45:d=0.25:alpha=1[o2];[b1][o2]overlay=0:0:shortest=1[b2];[3:v]format=rgba,fade=t=in:st=3.0:d=0.25:alpha=1,fade=t=out:st=5.45:d=0.25:alpha=1[o3];[b2][o3]overlay=0:0:shortest=1[b3];[4:v]format=rgba,fade=t=in:st=7.1:d=0.25:alpha=1,fade=t=out:st=13.35:d=0.25:alpha=1[o4];[b3][o4]overlay=0:0:shortest=1[b4];[5:v]format=rgba,fade=t=in:st=8.8:d=0.25:alpha=1,fade=t=out:st=13.35:d=0.25:alpha=1[o5];[b4][o5]overlay=0:0:shortest=1[b5];[6:v]format=rgba,fade=t=in:st=13.9:d=0.25:alpha=1,fade=t=out:st=23.95:d=0.25:alpha=1[o6];[b5][o6]overlay=0:0:shortest=1[b6];[7:v]format=rgba,fade=t=in:st=15.0:d=0.25:alpha=1,fade=t=out:st=20.35:d=0.25:alpha=1[o7];[b6][o7]overlay=0:0:shortest=1[b7];[8:v]format=rgba,fade=t=in:st=24.5:d=0.25:alpha=1,fade=t=out:st=31.25:d=0.25:alpha=1[o8];[b7][o8]overlay=0:0:shortest=1[b8];[9:v]format=rgba,fade=t=in:st=26.3:d=0.25:alpha=1,fade=t=out:st=31.25:d=0.25:alpha=1[o9];[b8][o9]overlay=0:0:shortest=1[b9];[10:v]format=rgba,fade=t=in:st=31.7:d=0.25:alpha=1[o10];[b9][o10]overlay=0:0:shortest=1[b10];[b10]format=yuv420p[out]" -map "[out]" -c:v libx264 -preset slow -crf 17 -profile:v high -pix_fmt yuv420p -r 30 -movflags +faststart photos-backup-launch.mp4
+ffprobe -v error -show_entries format=duration:stream=width,height -of compact photos-backup-launch.mp4
